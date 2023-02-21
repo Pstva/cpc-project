@@ -1,0 +1,194 @@
+import pytorch_lightning as pl
+from .models import CPC_base_model
+import argparse
+from torch.utils.data import DataLoader
+from pytorch_lightning.callbacks.early_stopping import EarlyStopping
+from pytorch_lightning.callbacks import ModelCheckpoint
+from ..utils import set_seed
+from .data import BatchSampler, LibriSpeech
+from pytorch_lightning import loggers as pl_loggers
+
+
+available_models = {"cpc_base_model": CPC_base_model}
+available_samplers = ["same-sequence", "same-speaker", "mixed-speaker"]
+
+# TODO: добавить CPC_aug_model, добавить выбор аугментации из WavAugment
+
+def train_model(args):
+    # fixing seed
+    set_seed(args.seed)
+    # defining the model
+    assert (
+        args.model_type in available_models
+    ), f"model-type {args.model_type} not in available models, can be one of f{available_models.keys()}"
+    assert (
+        args.sampler_type in available_samplers
+    ), f"sampler-type {args.sampler_type} not in available samplers, can be one of f{available_samplers}"
+
+    if args.sampler_type == 'same-sequence':
+        neg_samples_mode = 'same-sequence'
+    elif args.sampler_include_current:
+        neg_samples_mode = 'include-current'
+    else:
+        neg_samples_mode = 'exclude-current'
+
+    pl_model = available_models[args.model_type](
+        emb_dim=args.emb_dim,
+        context_dim=args.context_dim,
+        K=args.K,
+        positive_examples_per_batch=args.n_pos,
+        negative_examples_per_positive=args.n_neg,
+        neg_samples_mode=neg_samples_mode
+    )
+
+    # defining the data and dataloaders
+    train_data = LibriSpeech(args.train_path)
+    val_data = LibriSpeech(args.val_path)
+
+    train_sampler = BatchSampler(
+        train_data,
+        mode=args.sampler_type,
+        batch_size=args.bs * args.gpus,
+    )
+    val_sampler = BatchSampler(
+        val_data,
+        mode=args.sampler_type,
+        batch_size=args.bs * args.gpus,
+        deterministic=True
+    )
+
+    train_loader = DataLoader(train_data, batch_sampler=train_sampler, num_workers=12)
+    val_loader = DataLoader(val_data, batch_sampler=val_sampler, num_workers=12)
+    # training
+    MyModelCheckpoint = ModelCheckpoint(
+        dirpath=args.checkpoints_path,
+        filename=args.model_name + "_{epoch}_{val_avg_acc:.3f}",
+        monitor="val_loss",
+        mode="min",
+        save_top_k=2,
+    )
+
+    MyEarlyStopping = EarlyStopping(
+        monitor="val_loss", mode="min", patience=args.patience, verbose=True
+    )
+
+    tb_logger = None
+    if args.logging_folder is not None:
+        tb_logger = pl_loggers.TensorBoardLogger(save_dir=args.logging_folder)
+
+    # trainer = pl.Trainer(
+    #     max_epochs=args.max_epochs,
+    #     accelerator="gpu",
+    #     devices=args.gpus,
+    #     callbacks=[MyEarlyStopping, MyModelCheckpoint],
+    #     log_every_n_steps=1,
+    #     logger=tb_logger,
+    #     val_check_interval=0.2,
+    #     gradient_clip_val=2,  # clipping grads by norm
+    #     precision=16,
+    #     strategy="dp"
+    # )
+
+    trainer = pl.Trainer(
+        max_epochs=args.max_epochs,
+        accelerator="gpu",
+        devices=args.gpus,
+        callbacks=[MyEarlyStopping, MyModelCheckpoint],
+        log_every_n_steps=1,
+        logger=tb_logger,
+        val_check_interval=0.33,
+        gradient_clip_val=2,  # clipping grads by norm
+        precision=16,
+        strategy="dp"
+    )
+
+    trainer.fit(pl_model, train_loader, val_loader)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description="Train the model with Contrastive Predicting Coding"
+    )
+    # training args
+    parser.add_argument(
+        "-i", "--train-path", type=str, help="Path to the folder with clean train data"
+    )
+    parser.add_argument(
+        "-v",
+        "--val-path",
+        type=str,
+        help="Path to the folder with clean validation data",
+    )
+    parser.add_argument(
+        "--checkpoints-path",
+        type=str,
+        help="Path to the folder where checkpoints will be saved",
+    )
+    parser.add_argument(
+        "--model-type",
+        type=str,
+        help=f"Model type to train. Available: {available_models.keys()}",
+    )
+    parser.add_argument(
+        "--model-name",
+        type=str,
+        help="Name of the model that will be used in saving ckpt and logs",
+    )
+    parser.add_argument(
+        "--logging-folder",
+        required=False,
+        type=str,
+        help="Folder for saving Tensorboard logs",
+    )
+    parser.add_argument(
+        "--sampler-type",
+        type=str,
+        help=f"Sampler type to use. Available: {available_samplers}",
+    )
+    parser.add_argument(
+        "--sampler-include-current",
+        action=argparse.BooleanOptionalAction,
+        help="Whether windows from current sequence can be sampled as negative examples. Always true for same-sequence",
+    )
+    parser.add_argument(
+        "--max-epochs", type=int, default=100, help="Max number of epochs to train"
+    )
+    parser.add_argument(
+        "--patience",
+        type=int,
+        default=5,
+        help="Number of epochs to train after no improvement in validation loss",
+    )
+    parser.add_argument(
+        "--gpus", type=int, default=1, help="Number of gpus to use for training"
+    )
+    parser.add_argument("--seed", type=int, default=42, help="Random seed")
+    parser.add_argument("--bs", type=int, default=8, help="Batch size")
+    # model args
+    parser.add_argument(
+        "--emb-dim", type=int, default=512, help="Size of signal embeddings"
+    )
+    parser.add_argument(
+        "--context-dim", type=int, default=256, help="Size of context embeddings"
+    )
+    parser.add_argument(
+        "--K",
+        type=int,
+        default=12,
+        help="Number of timestamps to predict in the future",
+    )
+    parser.add_argument(
+        "--n-neg",
+        type=int,
+        default=128,
+        help="Number of negative samples per one positive example to use in loss calculations",
+    )
+    parser.add_argument(
+        "--n-pos",
+        type=int,
+        default=10,
+        help="Number of positive samples sampled from one sequence to use in loss calculations",
+    )
+
+    args = parser.parse_args()
+    train_model(args)
