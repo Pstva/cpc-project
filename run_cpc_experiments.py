@@ -2,8 +2,10 @@ import os
 
 sampler_types = ['mixed-speaker'] #['mixed-speaker', 'same-speaker']
 Ks = [12]
-n_pos_num = [-1]
+n_pos_num = [-1] # all windows in a batch are positive examples
 
+EPOCHS = 200
+PATIENCE = 50 * 3
 
 def main():
     for sampler_type in sampler_types:
@@ -22,9 +24,8 @@ def main():
                     --model-name cpc_base \
                     --logging-folder logs/cpc_logs/{ckpt_to_save} \
                     --sampler-type {sampler_type} \
-                    --sampler-include-current \
-                    --max-epochs 100 \
-                    --patience 25 \
+                    --max-epochs {EPOCHS} \
+                    --patience {PATIENCE} \
                     --gpus 2 \
                     --n-neg 128 \
                     --n-pos {n_pos} \

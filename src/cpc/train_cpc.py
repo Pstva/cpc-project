@@ -76,19 +76,6 @@ def train_model(args):
     if args.logging_folder is not None:
         tb_logger = pl_loggers.TensorBoardLogger(save_dir=args.logging_folder)
 
-    # trainer = pl.Trainer(
-    #     max_epochs=args.max_epochs,
-    #     accelerator="gpu",
-    #     devices=args.gpus,
-    #     callbacks=[MyEarlyStopping, MyModelCheckpoint],
-    #     log_every_n_steps=1,
-    #     logger=tb_logger,
-    #     val_check_interval=0.2,
-    #     gradient_clip_val=2,  # clipping grads by norm
-    #     precision=16,
-    #     strategy="dp"
-    # )
-
     trainer = pl.Trainer(
         max_epochs=args.max_epochs,
         accelerator="gpu",
@@ -96,7 +83,7 @@ def train_model(args):
         callbacks=[MyEarlyStopping, MyModelCheckpoint],
         log_every_n_steps=1,
         logger=tb_logger,
-        val_check_interval=0.33,
+        val_check_interval=1/8,
         gradient_clip_val=2,  # clipping grads by norm
         precision=16,
         strategy="dp"

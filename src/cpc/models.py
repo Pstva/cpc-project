@@ -2,7 +2,7 @@ import torch
 from torch import nn
 import pytorch_lightning as pl
 from .loss import info_nce_loss, sample_positive_negative_ind
-from typing import Callable
+from typing import Callable, Tuple
 from math import ceil, floor
 import torch.nn.functional as F
 
@@ -136,6 +136,7 @@ class CPCResnetEncoder(nn.Module):
         x = self.model(x)
         return x
 
+
 class CPCDecoder(nn.Module):
     """
     Decoder for predicting signal embeddings from the future on the base of the context embeddings from RNN
@@ -184,13 +185,14 @@ class CPC(nn.Module):
         :param k: number of timestamps to predict in the future
         """
         super().__init__()
-        self.encoder = CPCEncoder(emb_dim)
+        # self.encoder = CPCEncoder(emb_dim)
+        self.encoder = CPCResnetEncoder(emb_dim)
         self.rnn = nn.GRU(input_size=emb_dim, hidden_size=context_dim, batch_first=True)
         self.decoder = CPCDecoder(k=K, in_dim=context_dim, out_dim=emb_dim)
 
         self.K = K
 
-    def forward(self, x: torch.tensor) -> (torch.tensor, torch.tensor):
+    def forward(self, x: torch.tensor) -> Tuple[torch.tensor, torch.tensor]:
         """
         :param x: torch.tensor of shape [B, C, N]
         where
@@ -254,7 +256,7 @@ class CPC_base_model(pl.LightningModule):
 
     def forward(
         self, x: torch.tensor, deterministic=False
-    ) -> (list[torch.tensor], list[torch.tensor]):
+    ) -> Tuple[list[torch.tensor], list[torch.tensor]]:
         """
         :param x: torch.tensor of shape [B, C, N]
         where
@@ -289,6 +291,12 @@ class CPC_base_model(pl.LightningModule):
             positive_c_emb
         )  # [B, positive_num, K, emb_dim]
 
+        # selecting negative examples (same for all k)
+        negative_z_emb = z_emb[
+            neg_b_idx, neg_win_idx, :
+        ]  # [negative_num, B, positive_num, emb_dim]
+        negative_z_emb = negative_z_emb.permute(1, 2, 0, 3).reshape(-1, self.n_neg, emb_dim)
+
         for k in range(self.K):
             # taking positive examples for kth timestamp (z_{t+k})
             positive_z_emb = z_emb[
@@ -296,11 +304,10 @@ class CPC_base_model(pl.LightningModule):
                  ]  # [B, positive_num, emb_dim]
             positive_z_emb = positive_z_emb.reshape(-1, emb_dim)
             # taking negative examples for kth timestamp (z_{n+k})
-            # TODO: может поменять: выбрать в начале форфарда для всех k одни негативные
-            negative_z_emb = z_emb[
-                             neg_b_idx, neg_win_idx + k + 1, :
-                             ]  # [negative_num, B, positive_num, emb_dim]
-            negative_z_emb = negative_z_emb.permute(1, 2, 0, 3).reshape(-1, self.n_neg, emb_dim)
+            # negative_z_emb = z_emb[
+            #                  neg_b_idx, neg_win_idx + k + 1, :
+            #                  ]  # [negative_num, B, positive_num, emb_dim]
+            
 
             # taking prediction for c_{t+k}
             query = positive_preds[:, :, k, :].reshape(-1, emb_dim)
