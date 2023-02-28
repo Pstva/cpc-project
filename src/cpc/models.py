@@ -34,7 +34,7 @@ class CPCEncoder(nn.Module):
             make_conv1d_layer(hidden_dim, hidden_dim, 8, 4, 2),
             make_conv1d_layer(hidden_dim, hidden_dim, 4, 2, 1),
             make_conv1d_layer(hidden_dim, hidden_dim, 4, 2, 1),
-            make_conv1d_layer(hidden_dim, hidden_dim, 4, 2, 1)
+            make_conv1d_layer(hidden_dim, hidden_dim, 4, 2, 1),
         )
 
     def forward(self, x: torch.tensor) -> torch.tensor:
@@ -49,10 +49,12 @@ class CPCEncoder(nn.Module):
         x = self.model(x)
         return x
 
+
 class ResnetBlock(nn.Module):
     """
     resnet block for Encoder
     """
+
     def __init__(self, c_in: int, c_out: int, kernel_size: int, stride: int):
         """
         :param c_in: input channels
@@ -64,27 +66,49 @@ class ResnetBlock(nn.Module):
         We want: output_dim = input_dim // stride, so: padding = (filter_size - stride) / 2
         """
         super().__init__()
-        pad_left, pad_right = ceil((kernel_size - stride) / 2), floor((kernel_size - stride) / 2)
+        pad_left, pad_right = ceil((kernel_size - stride) / 2), floor(
+            (kernel_size - stride) / 2
+        )
         # skip connection (downsample input) if needed
         if stride != 1 and c_in != c_out:
             self.downsample = nn.Sequential(
                 nn.ConstantPad1d((pad_left, pad_right), 0),
-                nn.Conv1d(in_channels=c_in, out_channels=c_out, kernel_size=kernel_size, stride=stride, bias=False),
-                nn.BatchNorm1d(c_out)
+                nn.Conv1d(
+                    in_channels=c_in,
+                    out_channels=c_out,
+                    kernel_size=kernel_size,
+                    stride=stride,
+                    bias=False,
+                ),
+                nn.BatchNorm1d(c_out),
             )
         else:
             self.downsample = None
 
         # basic block
-        pad_left, pad_right = ceil((kernel_size - stride) / 2), floor((kernel_size - stride) / 2)
+        pad_left, pad_right = ceil((kernel_size - stride) / 2), floor(
+            (kernel_size - stride) / 2
+        )
         self.block = nn.Sequential(
             # тут такой паддинг из-за четных сверток
             nn.ConstantPad1d((pad_left, pad_right), 0),
-            nn.Conv1d(in_channels=c_in, out_channels=c_out, kernel_size=kernel_size, stride=stride),
+            nn.Conv1d(
+                in_channels=c_in,
+                out_channels=c_out,
+                kernel_size=kernel_size,
+                stride=stride,
+            ),
             nn.BatchNorm1d(c_out),
             nn.ReLU(),
-            nn.Conv1d(in_channels=c_out, out_channels=c_out, kernel_size=3, padding=1, stride=1),
-            nn.BatchNorm1d(c_out))
+            nn.Conv1d(
+                in_channels=c_out,
+                out_channels=c_out,
+                kernel_size=3,
+                padding=1,
+                stride=1,
+            ),
+            nn.BatchNorm1d(c_out),
+        )
 
     def forward(self, x: torch.tensor) -> torch.tensor:
         """
@@ -118,11 +142,47 @@ class CPCResnetEncoder(nn.Module):
         """
         super().__init__()
         self.model = nn.Sequential(
-            ResnetBlock(1, hidden_dim//16, 10, 5),
-            ResnetBlock(hidden_dim//16, hidden_dim//8, 8, 4),
-            ResnetBlock(hidden_dim//8, hidden_dim//4, 4, 2),
-            ResnetBlock(hidden_dim//4, hidden_dim//2, 4, 2),
-            ResnetBlock(hidden_dim//2, hidden_dim, 4, 2))
+            ResnetBlock(1, hidden_dim // 16, 10, 5),
+            ResnetBlock(hidden_dim // 16, hidden_dim // 8, 8, 4),
+            ResnetBlock(hidden_dim // 8, hidden_dim // 4, 4, 2),
+            ResnetBlock(hidden_dim // 4, hidden_dim // 2, 4, 2),
+            ResnetBlock(hidden_dim // 2, hidden_dim, 4, 2),
+        )
+
+    def forward(self, x: torch.tensor) -> torch.tensor:
+        """
+        :param x: torch.tensor of shape [B, 1, N],
+        where
+            B - batch size
+            N - the signal length
+        (second dimension stands for the number of channels, which is 1 for our speech data)
+        :return: torch.tensor of shape [B, hidden_dim, N // 160]
+        """
+        x = self.model(x)
+        return x
+
+
+class CPCResnetEncoderBig(nn.Module):
+    """
+    Encoder network for encoding the signal.
+    Encoder consists of five convolutional layers with strides [5, 4, 2, 2, 2],
+    filter-sizes [10, 8, 4, 4, 4] and 512 hidden units with ReLU activations.
+    Total downsampling factor of the network is 160, so, for the signal with sample rate=16000,
+    there is a feature vector for every 10ms of speech.
+    """
+
+    def __init__(self, hidden_dim: int = 512):
+        """
+        :param hidden_dim: the dimensionality of the output embeddings
+        """
+        super().__init__()
+        self.model = nn.Sequential(
+            ResnetBlock(1, hidden_dim, 10, 5),
+            ResnetBlock(hidden_dim, hidden_dim, 8, 4),
+            ResnetBlock(hidden_dim, hidden_dim, 4, 2),
+            ResnetBlock(hidden_dim, hidden_dim, 4, 2),
+            ResnetBlock(hidden_dim, hidden_dim, 4, 2),
+        )
 
     def forward(self, x: torch.tensor) -> torch.tensor:
         """
@@ -178,17 +238,43 @@ class CPC(nn.Module):
     full model for Contrastive Predicting Coding
     """
 
-    def __init__(self, emb_dim: int = 512, context_dim: int = 256, K: int = 12):
+    def __init__(
+        self,
+        emb_dim: int = 512,
+        context_dim: int = 256,
+        K: int = 12,
+        encoder="ResnetEncoder",
+        rnn="GRU",
+        decoder="Linear",
+    ):
         """
         :param emb_dim: size of embeddings (output dim after encoder)
         :param context_dim: size of context embeddings (output dim after rnn)
         :param k: number of timestamps to predict in the future
+        :param encoder: type of Encoder in CPC model
+        :param rnn: type of RNN in CPC model
+        :param decoder: type of decoders (predicting next timestamps) in CPC model
         """
         super().__init__()
-        # self.encoder = CPCEncoder(emb_dim)
-        self.encoder = CPCResnetEncoder(emb_dim)
-        self.rnn = nn.GRU(input_size=emb_dim, hidden_size=context_dim, batch_first=True)
-        self.decoder = CPCDecoder(k=K, in_dim=context_dim, out_dim=emb_dim)
+        encoders = {
+            "ResnetEncoder": CPCResnetEncoder,
+            "BigResnetEncoder": CPCResnetEncoderBig,
+            "BasicEncoder": CPCEncoder,
+        }
+        decoders = {"Linear": CPCDecoder}
+
+        if encoder not in encoders:
+            raise ValueError(f"Unknown Encoder, can be one of {encoders.keys()}")
+
+        self.encoder = encoders[encoder](emb_dim)
+
+        if rnn == "GRU":
+            self.rnn = nn.GRU(
+                input_size=emb_dim, hidden_size=context_dim, batch_first=True
+            )
+        else:
+            raise ValueError(f"Unknown RNN, can be one [GRU]")
+        self.decoder = decoders[decoder](k=K, in_dim=context_dim, out_dim=emb_dim)
 
         self.K = K
 
@@ -236,7 +322,10 @@ class CPC_base_model(pl.LightningModule):
         K: int = 12,
         positive_examples_per_batch: int = 10,
         negative_examples_per_positive: int = 128,
-        neg_samples_mode: str = 'include-current'
+        neg_samples_mode: str = "include-current",
+        encoder: str = "ResnetEncoder",
+        rnn: str = "GRU",
+        decoder: str = "Linear",
     ):
         """
         :param emb_dim: size of embeddings (output dim after encoder)
@@ -246,12 +335,22 @@ class CPC_base_model(pl.LightningModule):
             (-1 for just using the whole batch as positive examples)
         :param negative_examples_per_positive: number of negative samples per positive example to use in computing info_nce_loss
         :param neg_samples_mode: method of sampling negative examples, one of ['same-sequence', 'include-current', 'exclude-current']
+        :param encoder: type of Encoder in CPC model
+        :param rnn: type of RNN in CPC model
+        :param decoder: type of decoders (predicting next timestamps) in CPC model
         """
         super().__init__()
         self.n_pos = positive_examples_per_batch
         self.n_neg = negative_examples_per_positive
         self.K = K
-        self.model = CPC(emb_dim=emb_dim, context_dim=context_dim, K=K)
+        self.model = CPC(
+            emb_dim=emb_dim,
+            context_dim=context_dim,
+            K=K,
+            encoder=encoder,
+            rnn=rnn,
+            decoder=decoder,
+        )
         self.neg_samples_mode = neg_samples_mode
 
     def forward(
@@ -279,35 +378,37 @@ class CPC_base_model(pl.LightningModule):
             self.n_pos,
             self.n_neg,
             random_seed=(2147483647 if deterministic else None),
-            neg_samples_mode=self.neg_samples_mode
+            neg_samples_mode=self.neg_samples_mode,
         )
 
         # selecting c_t
         positive_c_emb = c_emb[
-                         torch.arange(0, B).view(-1, 1), pos_win_idx, :
-                         ]  # [B, positive_num, emb_dim]
+            torch.arange(0, B).view(-1, 1), pos_win_idx, :
+        ]  # [B, positive_num, emb_dim]
         # predicting query (K predictions of z_pred for positive samples)
         positive_preds = self.model.predict(
             positive_c_emb
         )  # [B, positive_num, K, emb_dim]
 
-        # selecting negative examples (same for all k)
-        negative_z_emb = z_emb[
-            neg_b_idx, neg_win_idx, :
-        ]  # [negative_num, B, positive_num, emb_dim]
-        negative_z_emb = negative_z_emb.permute(1, 2, 0, 3).reshape(-1, self.n_neg, emb_dim)
+        # # selecting negative examples (same for all k)
+        # negative_z_emb = z_emb[
+        #     neg_b_idx, neg_win_idx, :
+        # ]  # [negative_num, B, positive_num, emb_dim]
+        # negative_z_emb = negative_z_emb.permute(1, 2, 0, 3).reshape(-1, self.n_neg, emb_dim)
 
         for k in range(self.K):
             # taking positive examples for kth timestamp (z_{t+k})
             positive_z_emb = z_emb[
-                     torch.arange(0, B).view(-1, 1), pos_win_idx + k + 1, :
-                 ]  # [B, positive_num, emb_dim]
+                torch.arange(0, B).view(-1, 1), pos_win_idx + k + 1, :
+            ]  # [B, positive_num, emb_dim]
             positive_z_emb = positive_z_emb.reshape(-1, emb_dim)
             # taking negative examples for kth timestamp (z_{n+k})
-            # negative_z_emb = z_emb[
-            #                  neg_b_idx, neg_win_idx + k + 1, :
-            #                  ]  # [negative_num, B, positive_num, emb_dim]
-            
+            negative_z_emb = z_emb[
+                neg_b_idx, neg_win_idx + k + 1, :
+            ]  # [negative_num, B, positive_num, emb_dim]
+            negative_z_emb = negative_z_emb.permute(1, 2, 0, 3).reshape(
+                -1, self.n_neg, emb_dim
+            )
 
             # taking prediction for c_{t+k}
             query = positive_preds[:, :, k, :].reshape(-1, emb_dim)
@@ -349,7 +450,7 @@ class CPC_base_model(pl.LightningModule):
         return {
             "loss": output["loss"],
             "train_accs": output["accs"],
-            "train_avg_acc": output["avg_acc"]
+            "train_avg_acc": output["avg_acc"],
         }
 
     def training_epoch_end(self, outputs: list):
@@ -383,10 +484,11 @@ class CPC_base_model(pl.LightningModule):
         """
         # evaluation is deterministic
         output = self.run_step(batch, batch_nb, deterministic=True)
-        return {"val_loss": output["loss"],
-                "val_accs": output["accs"],
-                "val_avg_acc": output["avg_acc"]
-                }
+        return {
+            "val_loss": output["loss"],
+            "val_accs": output["accs"],
+            "val_avg_acc": output["avg_acc"],
+        }
 
     def validation_epoch_end(self, outputs):
         """
@@ -424,6 +526,7 @@ class CPC_base_model(pl.LightningModule):
         }
 
         return [optimizer], [lr_dict]
+
 
 #
 #

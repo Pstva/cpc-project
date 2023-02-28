@@ -3,7 +3,10 @@ import torch.nn.functional as F
 
 
 def info_nce_loss(
-    query: torch.tensor, z_pos: torch.tensor, z_neg: torch.tensor, temperature: float = 0.01
+    query: torch.tensor,
+    z_pos: torch.tensor,
+    z_neg: torch.tensor,
+    temperature: float = 0.01,
 ) -> tuple[torch.tensor, torch.tensor]:
     """
     Calculates Info_NCE_loss and accuracy for the given query, positive and negative examples
@@ -46,7 +49,7 @@ def sample_positive_negative_ind(
     negative_num: int,
     random_seed: int = None,
     device: str = "cuda",
-    neg_samples_mode: str = 'include-current'
+    neg_samples_mode: str = "include-current",
 ) -> tuple[torch.tensor, torch.tensor, torch.tensor]:
     """
     Function for sampling positive and negative examples for InfoNCELoss calculations
@@ -75,7 +78,6 @@ def sample_positive_negative_ind(
 
     # sampling positive_num positive examples
     if positive_num > 0:
-
         # sampling positive_num positive examples for each sequence (batch)
         pos_win_idx = torch.randint(
             0, n, size=(b, positive_num), device=device, generator=generator
@@ -91,35 +93,54 @@ def sample_positive_negative_ind(
         assert ValueError(f"positive_num can be -1 or >0, {positive_num} is given")
 
     # sampling b * negative_num * positive_num batch ids for negative examples
-    if neg_samples_mode == 'same-sequence':
+    if neg_samples_mode == "same-sequence":
         # no sampling, just real original batch ids of correspinding positive examples
-        neg_b_idx = torch.arange(b).view(-1, 1).expand(b, positive_num).expand(negative_num, b, positive_num)
-    elif neg_samples_mode == 'include-current':
+        neg_b_idx = (
+            torch.arange(b)
+            .view(-1, 1)
+            .expand(b, positive_num)
+            .expand(negative_num, b, positive_num)
+        )
+    elif neg_samples_mode == "include-current":
         # sample how much we add to original b
         batch_add = torch.randint(
-            1, b + 1, (b * positive_num * negative_num,), device=device, generator=generator
+            1,
+            b + 1,
+            (b * positive_num * negative_num,),
+            device=device,
+            generator=generator,
         )
         # original batches indices of positive examples
         # original_batches[i, :] = i
-        original_batches = torch.arange(b, device=device).view(-1, 1).expand(1, b, positive_num)
+        original_batches = (
+            torch.arange(b, device=device).view(-1, 1).expand(1, b, positive_num)
+        )
         # adding batch_add to original_batches and obtain sampled batch ids for negative examples
         # for a positive sample from ith batch, sampled batch for negative sample can be equal to i
-        neg_b_idx = (original_batches + batch_add.view(negative_num, b, positive_num)) % b
+        neg_b_idx = (
+            original_batches + batch_add.view(negative_num, b, positive_num)
+        ) % b
     else:
         batch_add = torch.randint(
             1, b, (b * positive_num * negative_num,), device=device, generator=generator
         )
-        original_batches = torch.arange(b, device=device).view(-1, 1).expand(1, b, positive_num)
+        original_batches = (
+            torch.arange(b, device=device).view(-1, 1).expand(1, b, positive_num)
+        )
         # for a positive sample from ith batch, sampled batch for negative sample will not be equal to i
-        neg_b_idx = (original_batches + batch_add.view(negative_num, b, positive_num)) % b
+        neg_b_idx = (
+            original_batches + batch_add.view(negative_num, b, positive_num)
+        ) % b
 
     # sampling b * negative_num * negative_num window ids for negative examples
-    if neg_samples_mode == 'same-sequence':
+    if neg_samples_mode == "same-sequence":
         # sample how much we add to original window id
         win_add = torch.randint(
             1, n, (b * positive_num * negative_num,), device=device, generator=generator
         )
-        neg_win_idx = (pos_win_idx.unsqueeze(0) + win_add.reshape(negative_num, b, positive_num)) % n
+        neg_win_idx = (
+            pos_win_idx.unsqueeze(0) + win_add.reshape(negative_num, b, positive_num)
+        ) % n
     else:
         neg_win_idx = torch.randint(
             0, n, (b * positive_num * negative_num,), device=device, generator=generator

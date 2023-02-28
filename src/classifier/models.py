@@ -41,10 +41,11 @@ class MFCC_Encoder(nn.Module):
 
 
 class CPC_encoder(nn.Module):
-    def __init__(self, cpc_model: nn.Module, emb_mode: str):
+    def __init__(self, cpc_model: nn.Module, emb_mode: str, normalize: int = True):
         super().__init__()
         self.model = cpc_model
         self.emb_mode = emb_mode
+        self.normalize = normalize
 
     def forward(self, x):
         """
@@ -53,6 +54,15 @@ class CPC_encoder(nn.Module):
                 B - batch size
                 C - the number of channels (=1)
                 N -  the length of a signal
+        :param emb_mode: the method for extracting features from CPC,
+        can be:
+            c_mean: average context RNN embeddings for all timestamps
+            c_last: take last context RNN embedding (for the last timestamp)
+            z_mean: average Encoder embeddings for all timestamps
+            c: return all context RNN embeddings for all timestamps
+            z: return all Encoder embeddings for all timestamps
+
+        :param normalize: whether to perform L2-normalization to vectors
         :return: torch.tensor representing features for the signal,
         of shape
             if emb_mode==c_mean: [B, 256]
@@ -60,7 +70,6 @@ class CPC_encoder(nn.Module):
             if emb_mode==z_mean: [B, 512]
             if emb_mode==c: [B, N // 160, 256]
             if emb_mode==z: [B, N // 160, 512]
-
         """
         z_emb, c_emb = self.model(x)
 
@@ -68,15 +77,16 @@ class CPC_encoder(nn.Module):
             emb = c_emb.mean(dim=1)
         elif self.emb_mode == "c_last":
             emb = c_emb[:, -1, :]
-        elif self.emb_mode == 'z_mean':
+        elif self.emb_mode == "z_mean":
             emb = z_emb.mean(dim=1)
-        elif self.emb_mode == 'c':
+        elif self.emb_mode == "c":
             emb = c_emb
-        elif self.emb_mode == 'z':
+        elif self.emb_mode == "z":
             emb = z_emb
         else:
             raise ValueError(f"Unknown embeddings mode: {self.emb_mode}")
-        emb = torch.nn.functional.normalize(emb, dim=-1)
+        if self.normalize:
+            emb = torch.nn.functional.normalize(emb, dim=-1)
         return emb
 
 
@@ -86,6 +96,7 @@ class LinearClassifier(nn.Module):
         layers = [nn.Linear(in_dim, out_dim)]
         for i in range(num_layers - 1):
             layers.append(nn.ReLU())
+            layers.append(nn.Dropout(0.3))
             layers.append(nn.Linear(out_dim, out_dim))
 
         self.model = nn.Sequential(*layers)
@@ -104,7 +115,8 @@ class ClassifierModel(pl.LightningModule):
         class_lr: float = 2e-3,
         cpc_ckpt_path: Union[str, Path] = None,
         classifier_layers_num: int = 1,
-        emb_mode: str = 'c_mean'
+        emb_mode: str = "c_mean",
+        normalize_cpc: bool = True,
     ):
         super().__init__()
         """
@@ -118,22 +130,25 @@ class ClassifierModel(pl.LightningModule):
         :param classifier_layers_num: the number of linear layers in classifier
         :param emb_mode: one of [c_mean, z_mean, c_last] for speaker classification and [c, z] for phone
             (only relevant for cpc modes)
+        :param normalize_cpc: whether to perform L2-normalization to vectors (only to CPC vectors)
         """
         if feature_mode == "mfcc":
-            self.encoder = MFCC_Encoder(avg_over_time=(True if task == 'speaker' else False))
+            self.encoder = MFCC_Encoder(
+                avg_over_time=(True if task == "speaker" else False)
+            )
         elif feature_mode == "cpc-random":
             cpc_model = CPC_base_model().model
-            self.encoder = CPC_encoder(cpc_model, emb_mode)
+            self.encoder = CPC_encoder(cpc_model, emb_mode, normalize_cpc)
             self.encoder.eval()
             self.encoder.requires_grad_(False)
         elif feature_mode == "cpc-pretrained":
             cpc_model = CPC_base_model.load_from_checkpoint(cpc_ckpt_path).model
-            self.encoder = CPC_encoder(cpc_model, emb_mode)
+            self.encoder = CPC_encoder(cpc_model, emb_mode, normalize_cpc)
             self.encoder.eval()
             self.encoder.requires_grad_(False)
         elif feature_mode == "cpc-fully":
             cpc_model = CPC_base_model().model
-            self.encoder = CPC_encoder(cpc_model, emb_mode)
+            self.encoder = CPC_encoder(cpc_model, emb_mode, normalize_cpc)
             self.encoder.train()
             self.encoder.requires_grad_(True)
         self.feature_mode = feature_mode
@@ -246,12 +261,22 @@ class ClassifierModel(pl.LightningModule):
             ]
         else:
             params = [{"params": self.classifier.parameters(), "lr": self.class_lr}]
-        optimizer = torch.optim.Adam(params, weight_decay=5e-4)
-        return [optimizer]
 
-    def test_step(
-        self, batch: torch.tensor, batch_nb: int
-    ) -> dict[str, torch.tensor]:
+        optimizer = torch.optim.Adam(params, weight_decay=5e-4)
+
+        lr_scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+            optimizer, mode="min", factor=0.1, patience=3, verbose=True
+        )
+        lr_dict = {
+            "scheduler": lr_scheduler,
+            "interval": "epoch",
+            "frequency": 1,
+            "monitor": "val_loss",
+        }
+
+        return [optimizer], [lr_dict]
+
+    def test_step(self, batch: torch.tensor, batch_nb: int) -> dict[str, torch.tensor]:
         """
          Test step
         :param batch: batched audio data

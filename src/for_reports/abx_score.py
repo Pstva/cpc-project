@@ -11,10 +11,12 @@ import shutil
 from collections.abc import Iterable
 
 
-def create_cpc_librilight_data(data_path: Union[str, Path],
-                               split: str,
-                               new_folder: Union[str, Path],
-                               cpc_model: nn.Module) -> None:
+def create_cpc_librilight_data(
+    data_path: Union[str, Path],
+    split: str,
+    new_folder: Union[str, Path],
+    cpc_model: nn.Module,
+) -> None:
     """
     :param data_path: path to the LIBRISPEECH data
     :param split: split of the data, one of [train-clean-100, dev-clean, dev-other, test-clean, test-other]
@@ -41,9 +43,9 @@ def create_cpc_librilight_data(data_path: Union[str, Path],
         np.save(out_file, c_emb)
 
 
-def create_mfcc_librilight_data(data_path: Union[str, Path],
-                               split: str,
-                               new_folder: Union[str, Path]):
+def create_mfcc_librilight_data(
+    data_path: Union[str, Path], split: str, new_folder: Union[str, Path]
+):
     """
     :param data_path: path to the LIBRISPEECH data
     :param split: split of the data, one of [train-clean-100, dev-clean, dev-other, test-clean, test-other]
@@ -71,14 +73,15 @@ def create_mfcc_librilight_data(data_path: Union[str, Path],
         np.save(out_file, emb)
 
 
-def full_abx_eval_model(model: nn.Module,
-                        data_root: Union[str, Path],
-                        new_splits_root: Union[str, Path],
-                        abx_data_path: Union[str, Path],
-                        script_abx_path: Union[str, Path],
-                        output_root: Union[str, Path],
-                        splits: Iterable[str] = ('dev-clean', 'dev-other', 'test-clean', 'test-other')
-                        ):
+def full_abx_eval_model(
+    model: nn.Module,
+    data_root: Union[str, Path],
+    new_splits_root: Union[str, Path],
+    abx_data_path: Union[str, Path],
+    script_abx_path: Union[str, Path],
+    output_root: Union[str, Path],
+    splits: Iterable[str] = ("dev-clean", "dev-other", "test-clean", "test-other"),
+):
     """
     :param model: CPC model
     :param data_root: path to the folder where folders for splits are (that will be passes to LIBRISPEECH from torchaudio)
@@ -117,12 +120,12 @@ def full_abx_eval_model(model: nn.Module,
 
 
 def full_abx_eval_mfcc(
-        data_root: Union[str, Path],
-        new_splits_root: Union[str, Path],
-        abx_data_path: Union[str, Path],
-        script_abx_path: Union[str, Path],
-        output_root: Union[str, Path],
-        splits: Iterable[str] = ('dev-clean', 'dev-other', 'test-clean', 'test-other')
+    data_root: Union[str, Path],
+    new_splits_root: Union[str, Path],
+    abx_data_path: Union[str, Path],
+    script_abx_path: Union[str, Path],
+    output_root: Union[str, Path],
+    splits: Iterable[str] = ("dev-clean", "dev-other", "test-clean", "test-other"),
 ):
     """
     :param data_root: path to the folder where folders for splits are (that will be passes to LIBRISPEECH from torchaudio)
@@ -161,14 +164,14 @@ def full_abx_eval_mfcc(
 
 
 def full_abx_eval_facebook(
-        cpc_loader_path: Union[str, Path],
-        cpc_save_path: Union[str, Path],
-        script_abx_path: Union[str, Path],
-        data_root: Union[str, Path],
-        abx_data_path: Union[str, Path],
-        output_root: Union[str, Path],
-        data_size: str = '600h',
-        splits: Iterable[str] = ('dev-clean', 'dev-other', 'test-clean', 'test-other')
+    cpc_loader_path: Union[str, Path],
+    cpc_save_path: Union[str, Path],
+    script_abx_path: Union[str, Path],
+    data_root: Union[str, Path],
+    abx_data_path: Union[str, Path],
+    output_root: Union[str, Path],
+    data_size: str = "600h",
+    splits: Iterable[str] = ("dev-clean", "dev-other", "test-clean", "test-other"),
 ):
     """
     :param cpc_loader_path: path to the libri-light sctipt for loading cpc model

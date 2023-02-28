@@ -14,6 +14,7 @@ available_samplers = ["same-sequence", "same-speaker", "mixed-speaker"]
 
 # TODO: добавить CPC_aug_model, добавить выбор аугментации из WavAugment
 
+
 def train_model(args):
     # fixing seed
     set_seed(args.seed)
@@ -25,12 +26,12 @@ def train_model(args):
         args.sampler_type in available_samplers
     ), f"sampler-type {args.sampler_type} not in available samplers, can be one of f{available_samplers}"
 
-    if args.sampler_type == 'same-sequence':
-        neg_samples_mode = 'same-sequence'
+    if args.sampler_type == "same-sequence":
+        neg_samples_mode = "same-sequence"
     elif args.sampler_include_current:
-        neg_samples_mode = 'include-current'
+        neg_samples_mode = "include-current"
     else:
-        neg_samples_mode = 'exclude-current'
+        neg_samples_mode = "exclude-current"
 
     pl_model = available_models[args.model_type](
         emb_dim=args.emb_dim,
@@ -38,7 +39,7 @@ def train_model(args):
         K=args.K,
         positive_examples_per_batch=args.n_pos,
         negative_examples_per_positive=args.n_neg,
-        neg_samples_mode=neg_samples_mode
+        neg_samples_mode=neg_samples_mode,
     )
 
     # defining the data and dataloaders
@@ -54,7 +55,7 @@ def train_model(args):
         val_data,
         mode=args.sampler_type,
         batch_size=args.bs * args.gpus,
-        deterministic=True
+        deterministic=True,
     )
 
     train_loader = DataLoader(train_data, batch_sampler=train_sampler, num_workers=12)
@@ -83,10 +84,10 @@ def train_model(args):
         callbacks=[MyEarlyStopping, MyModelCheckpoint],
         log_every_n_steps=1,
         logger=tb_logger,
-        val_check_interval=1/8,
+        val_check_interval=1 / 3,
         gradient_clip_val=2,  # clipping grads by norm
         precision=16,
-        strategy="dp"
+        strategy="dp",
     )
 
     trainer.fit(pl_model, train_loader, val_loader)
@@ -175,6 +176,27 @@ if __name__ == "__main__":
         type=int,
         default=10,
         help="Number of positive samples sampled from one sequence to use in loss calculations",
+    )
+    parser.add_argument(
+        "--encoder",
+        required=False,
+        default="ResnetEncoder",
+        type=str,
+        help="type of Encoder in CPC model",
+    )
+    parser.add_argument(
+        "--rnn",
+        required=False,
+        default="GRU",
+        type=str,
+        help="type of RNN in CPC model",
+    )
+    parser.add_argument(
+        "--decoder",
+        required=False,
+        default="Linear",
+        type=str,
+        help="type of decoders (predicting next timestamps) in CPC model",
     )
 
     args = parser.parse_args()

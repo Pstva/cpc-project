@@ -26,9 +26,11 @@ def train_model(args):
         args.task in available_tasks
     ), f"task {args.task} not in available tasks, can be one of {available_tasks}"
 
-    assert args.classifier_layers > 0, f"The number of linear layers should be more than 1, {args.classifier_layers} was given"
+    assert (
+        args.classifier_layers > 0
+    ), f"The number of linear layers should be more than 1, {args.classifier_layers} was given"
 
-    if args.features_mode[:3] == 'cpc':
+    if args.features_mode[:3] == "cpc":
         assert args.emb_mode is not None
 
     if args.task == "speaker":
@@ -62,7 +64,7 @@ def train_model(args):
         class_lr=args.class_model_lr,
         cpc_ckpt_path=args.cpc_checkpoint_path,
         classifier_layers_num=args.classifier_layers,
-        emb_mode=args.emb_mode
+        emb_mode=args.emb_mode,
     )
 
     train_data, val_data = torch.utils.data.random_split(
@@ -185,14 +187,6 @@ if __name__ == "__main__":
         help="Learning rate fot optimizing parameters of the classification model",
     )
     parser.add_argument(
-        "--average-cpc-emb",
-        type=lambda x: bool(strtobool(x)),
-        nargs="?",
-        const=True,
-        default=False,
-        help="If True, then (in cpc mode for speakers) use mean(c_t) as feature embedding, otherwise use c_t[:, -1, :]",
-    )
-    parser.add_argument(
         "--classifier-layers",
         type=int,
         default=1,
@@ -205,5 +199,6 @@ if __name__ == "__main__":
         default=None,
         help=f"Method of obtaining features for CPC, one of [c_mean, z_mean, c_last] for speaker classification and [c, z] for phone",
     )
+
     args = parser.parse_args()
     train_model(args)
