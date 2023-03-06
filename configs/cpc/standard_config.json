@@ -1,0 +1,26 @@
+{   
+    "--train-path" : "data/data_sampled/train-clean-100",
+    "--val-path" : "data/data_sampled/dev-clean",
+    "--model-type": "cpc_base_model",
+    "--model-name" : "model_base",
+
+    "--max-epochs": 200,
+    "--patience" : 20,
+    "--gpus" : 2,
+    "--seed" : 42,
+    "--bs" : 8,
+    "--emb_dim" : 512,
+    "--context_dim": 256,
+
+    "--sampler-type": "mixed", 
+    "--n_pos": -1,
+    "--n_neg" : 128,
+    "--encoder": "ResnetEncoder",
+    "--rnn": "GRU",
+    "--decoder": "Linear",
+    "--sampler-include-current" : 0, 
+    "--K" : 12,
+
+    "--checkpoints-path" : "models/cpc/base_model/",
+    "--logging-folder" : "logs/cpc_logs/base_model/"
+}

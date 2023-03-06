@@ -28,7 +28,7 @@ def train_model(args):
 
     if args.sampler_type == "same-sequence":
         neg_samples_mode = "same-sequence"
-    elif args.sampler_include_current:
+    elif bool(args.sampler_include_current):
         neg_samples_mode = "include-current"
     else:
         neg_samples_mode = "exclude-current"
@@ -40,6 +40,9 @@ def train_model(args):
         positive_examples_per_batch=args.n_pos,
         negative_examples_per_positive=args.n_neg,
         neg_samples_mode=neg_samples_mode,
+        encoder=args.encoder,
+        rnn=args.rnn,
+        decoder=args.decoder,
     )
 
     # defining the data and dataloaders
@@ -93,7 +96,8 @@ def train_model(args):
     trainer.fit(pl_model, train_loader, val_loader)
 
 
-if __name__ == "__main__":
+
+def create_parser():
     parser = argparse.ArgumentParser(
         description="Train the model with Contrastive Predicting Coding"
     )
@@ -135,8 +139,10 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--sampler-include-current",
-        action=argparse.BooleanOptionalAction,
-        help="Whether windows from current sequence can be sampled as negative examples. Always true for same-sequence",
+        type=int,
+        required=False,
+        default=0,
+        help=f"Whether to average embeddings over time dimension, 0 for False, 1 for True",
     )
     parser.add_argument(
         "--max-epochs", type=int, default=100, help="Max number of epochs to train"
@@ -198,6 +204,10 @@ if __name__ == "__main__":
         type=str,
         help="type of decoders (predicting next timestamps) in CPC model",
     )
+    return parser
 
+
+if __name__ == "__main__":
+    parser = create_parser()
     args = parser.parse_args()
     train_model(args)

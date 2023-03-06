@@ -13,7 +13,7 @@ class SpeakerClassDataset(Dataset):
         self,
         data_path: Union[str, Path],
         split_path: Union[str, Path],
-        speaker2num: dict[int, int] = None,
+        speaker2num: dict[int, int] = None
     ) -> None:
         """
         :param data_path: path to the folder with wav files

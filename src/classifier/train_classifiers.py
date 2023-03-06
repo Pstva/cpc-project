@@ -11,7 +11,7 @@ from torch.utils.data import DataLoader
 from distutils.util import strtobool
 
 
-available_modes = {"mfcc", "cpc-random", "cpc-pretrained", "cpc-fully"}
+available_modes = {"mfcc", "cpc-random", "cpc-pretrained", "cpc-fully", 'cpc-facebook'}
 available_tasks = {"speaker", "phone"}
 
 
@@ -56,15 +56,25 @@ def train_model(args):
             converted_aligned_phones_path=args.aligned_phones,
         )
 
+    if args.emb_mode == 'c' or args.features_mode == 'cpc-facebook' or args.task == 'mfcc':
+        in_dim = 256
+    elif args.emb_mode == 'z':
+        in_dim = 512
+
     pl_model = ClassifierModel(
         feature_mode=args.features_mode,
         task=args.task,
-        in_dim=256,
+        in_dim=in_dim,
         out_dim=out_dim,
         class_lr=args.class_model_lr,
         cpc_ckpt_path=args.cpc_checkpoint_path,
         classifier_layers_num=args.classifier_layers,
         emb_mode=args.emb_mode,
+        encoder=args.encoder,
+        rnn=args.rnn,
+        decoder=args.decoder,
+        avg_over_time=bool(args.avg_over_time),
+        normalize_cpc=bool(args.normalize_cpc)
     )
 
     train_data, val_data = torch.utils.data.random_split(
@@ -116,7 +126,7 @@ def train_model(args):
     trainer.test(ckpt_path="best", dataloaders=test_loader)
 
 
-if __name__ == "__main__":
+def create_parser():
     parser = argparse.ArgumentParser(
         description="Train the model with Contrastive Predicting Coding"
     )
@@ -183,7 +193,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--class-model-lr",
         type=float,
-        default=2e-3,
+        default=2e-4,
         help="Learning rate fot optimizing parameters of the classification model",
     )
     parser.add_argument(
@@ -199,6 +209,48 @@ if __name__ == "__main__":
         default=None,
         help=f"Method of obtaining features for CPC, one of [c_mean, z_mean, c_last] for speaker classification and [c, z] for phone",
     )
+    parser.add_argument(
+        "--avg-over-time",
+        type=int,
+        required=False,
+        default=1,
+        help=f"Whether to average embeddings over time dimension, 0 for False, 1 for True",
+    )
+    parser.add_argument(
+        "--normalize-cpc",
+        type=int,
+        required=False,
+        default=1,
+        help=f"Whether to normalize cpc embeddings, 0 for False, 1 for True",
+    )
 
+    parser.add_argument(
+        "--encoder",
+        required=False,
+        default="ResnetEncoder",
+        type=str,
+        help="type of Encoder in CPC model",
+    )
+    parser.add_argument(
+        "--rnn",
+        required=False,
+        default="GRU",
+        type=str,
+        help="type of RNN in CPC model",
+    )
+    parser.add_argument(
+        "--decoder",
+        required=False,
+        default="Linear",
+        type=str,
+        help="type of decoders (predicting next timestamps) in CPC model",
+    )
+
+    return parser
+
+
+
+if __name__ == "__main__":
+    parser = create_parser()
     args = parser.parse_args()
     train_model(args)

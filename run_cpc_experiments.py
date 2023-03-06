@@ -1,46 +1,40 @@
 import os
-
-sampler_types = ["mixed-speaker"]  # ['mixed-speaker', 'same-speaker']
-Ks = [12]
-n_pos_num = [-1]  # all windows in a batch are positive examples
-ENCODER = "ResnetEncoder"
-RNN = "GRU"
-DECODER = "Linear"
+import json
+from src.cpc.train_cpc import train_model, create_parser
+from src.utils import config2args
 
 
-EPOCHS = 200
-PATIENCE = 20
+standard_config_file = 'configs/cpc/standard_config.json'
+experiments = [
+    {
+    "--sampler-type": "mixed-speaker", 
+    "--encoder": "ResnetEncoder",
+    "--checkpoints-path": "models/cpc/mixed_k12_pos-1",
+    "--logging-folder" : "logs/cpc_logs/mixed_k12_pos-1"\
+    }, 
+    {
+    "--sampler-type": "same-speaker", 
+    "--encoder": "ResnetEncoder",
+    "--checkpoints-path": "models/cpc/same_k12_pos-1",
+    "--logging-folder" : "logs/cpc_logs/same_k12_pos-1"
+    }
+]
 
+
+# TODO: CPCEncoder, mixed-k12, same-k12
+# ResnetEncoder, same-k12
 
 def main():
-    for sampler_type in sampler_types:
-        for k in Ks:
-            for n_pos in n_pos_num:
-                if sampler_type == "mixed-speaker":
-                    ckpt_to_save = f"mixed_k{k}_pos{n_pos}"
-                else:
-                    ckpt_to_save = f"same_k{k}_pos{n_pos}"
-
-                cmd = f"""python3 -m src.cpc.train_cpc \
-                    -i data/data_sampled/train-clean-100 \
-                    -v data/data_sampled/dev-clean \
-                    --checkpoints-path models/cpc/{ckpt_to_save} \
-                    --model-type cpc_base_model \
-                    --model-name cpc_base \
-                    --logging-folder logs/cpc_logs/{ckpt_to_save} \
-                    --sampler-include-current \
-                    --sampler-type {sampler_type} \
-                    --max-epochs {EPOCHS} \
-                    --patience {PATIENCE} \
-                    --gpus 2 \
-                    --n-neg 128 \
-                    --n-pos {n_pos} \
-                    --bs 8 \
-                    --encoder {ENCODER} \
-                    --rnn {RNN} \
-                    --decoder {DECODER}
-                """
-                os.system(cmd)
+    for experiment in experiments:
+        # load congif for experiment
+        config = json.load(open(standard_config_file, "r"))
+        config.update(experiment)
+        # save it to the logging folder
+        json.dump(config, open(os.path.join(experiment["logging_folder"], 'config.json'), 'a'))
+        # run experiment
+        parser = create_parser()
+        args = parser.parse_args(config2args(config))
+        train_model(args)
 
 
 if __name__ == "__main__":

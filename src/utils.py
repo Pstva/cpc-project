@@ -22,6 +22,14 @@ def set_seed(seed: int = 42) -> None:
     os.environ["PYTHONHASHSEED"] = str(seed)
 
 
+def config2args(config):
+    args_line = []
+    for k, v in config.items():
+        args_line.append(str(k))
+        args_line.append(str(v))
+    return args_line
+
+
 def get_audio_samples(
     sig: torch.tensor, window_length: int = 20480, pad_last: bool = True
 ) -> torch.tensor:
