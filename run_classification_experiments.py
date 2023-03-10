@@ -6,7 +6,7 @@ from src.utils import config2args
 # TODO: check cpc-facebook
 
 def make_baseline_configs(root_ckpt_path='models/classifiers/', root_log_path='logs/classifiers/'):
-    features_modes = ["cpc-facebook", "mfcc",  "cpc-fully", "cpc-random" ]
+    features_modes = ["cpc-facebook", "mfcc",  "cpc-fully", "cpc-random"]
     tasks = ['speaker', 'phone']
     class_layers = [1, 2]
     avg_over_time = [0, 1]

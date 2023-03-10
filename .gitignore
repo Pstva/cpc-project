@@ -7,3 +7,4 @@ __pycache__/
 models/
 logs/
 run_class.py
+todo.md
