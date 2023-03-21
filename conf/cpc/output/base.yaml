@@ -1,0 +1,2 @@
+log_root: logs/cpc_logs/
+ckpt_root: models/cpc/

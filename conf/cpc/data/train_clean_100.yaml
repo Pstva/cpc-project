@@ -1,0 +1,4 @@
+dataset: LibriSpeech
+train_path: data/data_sampled/train-clean-100
+val_path: data/data_sampled/dev-clean
+data_mode: non-overlap

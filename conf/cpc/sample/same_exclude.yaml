@@ -1,0 +1,2 @@
+sampler_type: same-speaker
+sampler_include_current: 0

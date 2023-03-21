@@ -8,3 +8,8 @@ models/
 logs/
 run_class.py
 todo.md
+multirun/
+outputs/
+Dockerfile2
+hydra_experiments.md
+configs/

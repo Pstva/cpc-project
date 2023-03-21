@@ -1,0 +1,2 @@
+model_name: same_k12
+model_ckpt: models/cpc/same_k12_pos-1/cpc_base_epoch=20_val_avg_acc=0.921.ckpt

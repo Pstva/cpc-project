@@ -1,0 +1,9 @@
+max_epochs: 200
+patience : 20
+gpus : 2
+seed : 42
+bs : 8
+emb_dim : 512
+context_dim: 256
+n_pos: -1
+n_neg: 128

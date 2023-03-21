@@ -1,0 +1,11 @@
+defaults:
+  - data: train_clean_100
+  - model: base
+  - model_params: base
+  - sample: mixed_exclude
+  - architecture: resnet
+  - output: base
+
+K: 12
+model_name: cpc-base
+optimizer: AdamW

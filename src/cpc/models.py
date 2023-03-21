@@ -326,6 +326,7 @@ class CPC_base_model(pl.LightningModule):
         encoder: str = "ResnetEncoder",
         rnn: str = "GRU",
         decoder: str = "Linear",
+        optimizer: str = "Adam"
     ):
         """
         :param emb_dim: size of embeddings (output dim after encoder)
@@ -340,6 +341,7 @@ class CPC_base_model(pl.LightningModule):
         :param decoder: type of decoders (predicting next timestamps) in CPC model
         """
         super().__init__()
+        self.save_hyperparameters()
         self.n_pos = positive_examples_per_batch
         self.n_neg = negative_examples_per_positive
         self.K = K
@@ -352,6 +354,7 @@ class CPC_base_model(pl.LightningModule):
             decoder=decoder,
         )
         self.neg_samples_mode = neg_samples_mode
+        self.optimizer = optimizer
 
     def forward(
         self, x: torch.tensor, deterministic=False
@@ -512,9 +515,14 @@ class CPC_base_model(pl.LightningModule):
 
     def configure_optimizers(self):
         """Define optimizers and LR schedulers."""
-        optimizer = torch.optim.Adam(
-            self.model.parameters(), lr=2e-4, weight_decay=5e-4
-        )
+        if self.optimizer == "Adam":
+            optimizer = torch.optim.Adam(
+                self.model.parameters(), lr=2e-4, weight_decay=5e-4
+            )
+        elif self.optimizer == "AdamW":
+            optimizer = torch.optim.Adam(
+                self.model.parameters(), lr=2e-4
+            )
         lr_scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer, mode="max", factor=0.1, patience=3, verbose=True
         )

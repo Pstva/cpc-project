@@ -88,16 +88,54 @@ def divide_librispeech_to_windows(
             io.wavfile.write(full_path, sr, window)
 
 
+def split_test_librispeech(root, url, folder_in_archieve, folder_to_save, train_prop=0.7):
+    np.random.seed(10)
+    data = LIBRISPEECH(root, url, folder_in_archieve)
+    all_speech_ids = []
+    for x in data:
+        _, _, _, speaker_id, chapter_id, utterance_id = x
+        all_speech_ids.append(f"{speaker_id}-{chapter_id}-{utterance_id:04d}")
+
+    np.random.shuffle(all_speech_ids)
+    train_size = int(len(all_speech_ids) * train_prop)
+    train_set = all_speech_ids[:train_size]
+    test_set = all_speech_ids[train_size:]
+
+    print(f"Train size: {len(train_set)}")
+    print(f"Test size: {len(test_set)}")
+
+    with open(os.path.join(folder_to_save, "train_split.txt"), "w") as f:
+        for el in train_set:
+            f.write(el)
+            f.write('\n')
+
+    with open(os.path.join(folder_to_save, "test_split.txt"), "w") as f:
+        for el in test_set:
+            f.write(el)
+            f.write('\n')
+
 if __name__ == "__main__":
-    divide_librispeech_to_windows(
-        "../data/train-clean-100",
-        "train-clean-100",
-        "LibriSpeech",
-        "../data/data_sampled/",
-    )
-    divide_librispeech_to_windows(
-        "../data/dev-clean", "dev-clean", "LibriSpeech", "../data/data_sampled/"
-    )
-    divide_librispeech_to_windows(
-        "../data/test-clean", "test-clean", "LibriSpeech", "../data/data_sampled/"
-    )
+    split_test_librispeech("../data/test-clean", "test-clean",  "LibriSpeech", "../data/for_classification/test_clean_split", train_prop=0.7)
+
+
+
+# if __name__ == "__main__":
+#     divide_librispeech_to_windows(
+#         "../data/train-clean-100",
+#         "train-clean-100",
+#         "LibriSpeech",
+#         "../data/data_sampled/",
+#     )
+#     divide_librispeech_to_windows(
+#         "../data/dev-clean", "dev-clean", "LibriSpeech", "../data/data_sampled/"
+#     )
+#     divide_librispeech_to_windows(
+#         "../data/test-clean", "test-clean", "LibriSpeech", "../data/data_sampled/"
+#     )
+
+#     divide_librispeech_to_windows(
+#         "../data/dev-other", "dev-other", "LibriSpeech", "../data/data_sampled/"
+#     )
+#     divide_librispeech_to_windows(
+#         "../data/test-other", "test-other", "LibriSpeech", "../data/data_sampled/"
+#     )

@@ -1,89 +1,100 @@
 import pytorch_lightning as pl
 from .models import CPC_base_model
-import argparse
+import os
 from torch.utils.data import DataLoader
 from pytorch_lightning.callbacks.early_stopping import EarlyStopping
 from pytorch_lightning.callbacks import ModelCheckpoint
 from ..utils import set_seed
-from .data import BatchSampler, LibriSpeech
+from .data import BatchSampler, LibriSpeech, LibriSpeechOverlap
 from pytorch_lightning import loggers as pl_loggers
+import hydra
+from omegaconf import DictConfig, OmegaConf
 
 
 available_models = {"cpc_base_model": CPC_base_model}
 available_samplers = ["same-sequence", "same-speaker", "mixed-speaker"]
+available_data_modes = ["non-overlap", "random-overlap"]
 
 # TODO: добавить CPC_aug_model, добавить выбор аугментации из WavAugment
 
-
-def train_model(args):
+@hydra.main(version_base=None, config_path="../../conf/cpc", config_name="config")
+def train_model(args: DictConfig):
     # fixing seed
-    set_seed(args.seed)
+    set_seed(args.model_params.seed)
     # defining the model
     assert (
-        args.model_type in available_models
-    ), f"model-type {args.model_type} not in available models, can be one of f{available_models.keys()}"
+        args.model.model_type in available_models
+    ), f"model-type {args.model.model_type} not in available models, can be one of f{available_models.keys()}"
     assert (
-        args.sampler_type in available_samplers
-    ), f"sampler-type {args.sampler_type} not in available samplers, can be one of f{available_samplers}"
+        args.sample.sampler_type in available_samplers
+    ), f"sampler-type {args.sample.sampler_type} not in available samplers, can be one of f{available_samplers}"
 
-    if args.sampler_type == "same-sequence":
+    assert (
+        args.data.data_mode in available_data_modes
+    ), f"data-mode {args.data.data_mode} not in available data-modes, can be one of f{available_data_modes}"
+
+    if args.sample.sampler_type == "same-sequence":
         neg_samples_mode = "same-sequence"
-    elif bool(args.sampler_include_current):
+    elif bool(args.sample.sampler_include_current):
         neg_samples_mode = "include-current"
     else:
         neg_samples_mode = "exclude-current"
 
-    pl_model = available_models[args.model_type](
-        emb_dim=args.emb_dim,
-        context_dim=args.context_dim,
+    pl_model = available_models[args.model.model_type](
+        emb_dim=args.model_params.emb_dim,
+        context_dim=args.model_params.context_dim,
         K=args.K,
-        positive_examples_per_batch=args.n_pos,
-        negative_examples_per_positive=args.n_neg,
+        positive_examples_per_batch=args.model_params.n_pos,
+        negative_examples_per_positive=args.model_params.n_neg,
         neg_samples_mode=neg_samples_mode,
-        encoder=args.encoder,
-        rnn=args.rnn,
-        decoder=args.decoder,
+        encoder=args.architecture.encoder,
+        rnn=args.architecture.rnn,
+        decoder=args.architecture.decoder,
+        optimizer=args.optimizer
     )
 
     # defining the data and dataloaders
-    train_data = LibriSpeech(args.train_path)
-    val_data = LibriSpeech(args.val_path)
+    if args.data.data_mode == "non-overlap":
+        train_data = LibriSpeech(args.data.train_path)
+        val_data = LibriSpeech(args.data.val_path)
+    else:
+        train_data = LibriSpeechOverlap(args.data.train_path, "train-clean-100", "LibriSpeech")
+        val_data = LibriSpeech(args.data.val_path)
 
     train_sampler = BatchSampler(
         train_data,
-        mode=args.sampler_type,
-        batch_size=args.bs * args.gpus,
+        mode=args.sample.sampler_type,
+        batch_size=args.model_params.bs * args.model_params.gpus,
     )
     val_sampler = BatchSampler(
         val_data,
-        mode=args.sampler_type,
-        batch_size=args.bs * args.gpus,
-        deterministic=True,
+        mode=args.sample.sampler_type,
+        batch_size=args.model_params.bs * args.model_params.gpus,
+        deterministic=True
     )
 
     train_loader = DataLoader(train_data, batch_sampler=train_sampler, num_workers=12)
     val_loader = DataLoader(val_data, batch_sampler=val_sampler, num_workers=12)
     # training
+
     MyModelCheckpoint = ModelCheckpoint(
-        dirpath=args.checkpoints_path,
-        filename=args.model_name + "_{epoch}_{val_avg_acc:.3f}",
+        dirpath=os.path.join(args.output.ckpt_root, args.model_name),
+        filename="cpc_{epoch}_{val_avg_acc:.3f}",
         monitor="val_loss",
         mode="min",
-        save_top_k=2,
+        save_top_k=1
     )
 
     MyEarlyStopping = EarlyStopping(
-        monitor="val_loss", mode="min", patience=args.patience, verbose=True
+        monitor="val_loss", mode="min", patience=args.model_params.patience, verbose=True
     )
 
-    tb_logger = None
-    if args.logging_folder is not None:
-        tb_logger = pl_loggers.TensorBoardLogger(save_dir=args.logging_folder)
+    tb_logger = pl_loggers.TensorBoardLogger(save_dir=os.path.join(args.output.log_root, args.model_name), name='')
 
     trainer = pl.Trainer(
-        max_epochs=args.max_epochs,
+        max_epochs=args.model_params.max_epochs,
         accelerator="gpu",
-        devices=args.gpus,
+        devices=args.model_params.gpus,
         callbacks=[MyEarlyStopping, MyModelCheckpoint],
         log_every_n_steps=1,
         logger=tb_logger,
@@ -95,119 +106,128 @@ def train_model(args):
 
     trainer.fit(pl_model, train_loader, val_loader)
 
+    # saving config
+    with open(os.path.join(args.output.log_root, args.model_name, "config.yaml"), "w") as f:
+        print("Saving config")
+        f.write(OmegaConf.to_yaml(args))
 
-
-def create_parser():
-    parser = argparse.ArgumentParser(
-        description="Train the model with Contrastive Predicting Coding"
-    )
-    # training args
-    parser.add_argument(
-        "-i", "--train-path", type=str, help="Path to the folder with clean train data"
-    )
-    parser.add_argument(
-        "-v",
-        "--val-path",
-        type=str,
-        help="Path to the folder with clean validation data",
-    )
-    parser.add_argument(
-        "--checkpoints-path",
-        type=str,
-        help="Path to the folder where checkpoints will be saved",
-    )
-    parser.add_argument(
-        "--model-type",
-        type=str,
-        help=f"Model type to train. Available: {available_models.keys()}",
-    )
-    parser.add_argument(
-        "--model-name",
-        type=str,
-        help="Name of the model that will be used in saving ckpt and logs",
-    )
-    parser.add_argument(
-        "--logging-folder",
-        required=False,
-        type=str,
-        help="Folder for saving Tensorboard logs",
-    )
-    parser.add_argument(
-        "--sampler-type",
-        type=str,
-        help=f"Sampler type to use. Available: {available_samplers}",
-    )
-    parser.add_argument(
-        "--sampler-include-current",
-        type=int,
-        required=False,
-        default=0,
-        help=f"Whether to average embeddings over time dimension, 0 for False, 1 for True",
-    )
-    parser.add_argument(
-        "--max-epochs", type=int, default=100, help="Max number of epochs to train"
-    )
-    parser.add_argument(
-        "--patience",
-        type=int,
-        default=5,
-        help="Number of epochs to train after no improvement in validation loss",
-    )
-    parser.add_argument(
-        "--gpus", type=int, default=1, help="Number of gpus to use for training"
-    )
-    parser.add_argument("--seed", type=int, default=42, help="Random seed")
-    parser.add_argument("--bs", type=int, default=8, help="Batch size")
-    # model args
-    parser.add_argument(
-        "--emb-dim", type=int, default=512, help="Size of signal embeddings"
-    )
-    parser.add_argument(
-        "--context-dim", type=int, default=256, help="Size of context embeddings"
-    )
-    parser.add_argument(
-        "--K",
-        type=int,
-        default=12,
-        help="Number of timestamps to predict in the future",
-    )
-    parser.add_argument(
-        "--n-neg",
-        type=int,
-        default=128,
-        help="Number of negative samples per one positive example to use in loss calculations",
-    )
-    parser.add_argument(
-        "--n-pos",
-        type=int,
-        default=10,
-        help="Number of positive samples sampled from one sequence to use in loss calculations",
-    )
-    parser.add_argument(
-        "--encoder",
-        required=False,
-        default="ResnetEncoder",
-        type=str,
-        help="type of Encoder in CPC model",
-    )
-    parser.add_argument(
-        "--rnn",
-        required=False,
-        default="GRU",
-        type=str,
-        help="type of RNN in CPC model",
-    )
-    parser.add_argument(
-        "--decoder",
-        required=False,
-        default="Linear",
-        type=str,
-        help="type of decoders (predicting next timestamps) in CPC model",
-    )
-    return parser
 
 
 if __name__ == "__main__":
-    parser = create_parser()
-    args = parser.parse_args()
-    train_model(args)
+    train_model()
+
+# def create_parser():
+#     parser = argparse.ArgumentParser(
+#         description="Train the model with Contrastive Predicting Coding"
+#     )
+#     # training args
+#     parser.add_argument(
+#         "-i", "--train-path", type=str, help="Path to the folder with clean train data"
+#     )
+#     parser.add_argument(
+#         "-v",
+#         "--val-path",
+#         type=str,
+#         help="Path to the folder with clean validation data",
+#     )
+#     parser.add_argument(
+#         "--checkpoints-path",
+#         type=str,
+#         help="Path to the folder where checkpoints will be saved",
+#     )
+#     parser.add_argument(
+#         "--model-type",
+#         type=str,
+#         help=f"Model type to train. Available: {available_models.keys()}",
+#     )
+#     parser.add_argument(
+#         "--model-name",
+#         type=str,
+#         help="Name of the model that will be used in saving ckpt and logs",
+#     )
+#     parser.add_argument(
+#         "--logging-folder",
+#         required=False,
+#         type=str,
+#         help="Folder for saving Tensorboard logs",
+#     )
+#     parser.add_argument(
+#         "--sampler-type",
+#         type=str,
+#         help=f"Sampler type to use. Available: {available_samplers}",
+#     )
+#     parser.add_argument(
+#         "--sampler-include-current",
+#         type=int,
+#         required=False,
+#         default=0,
+#         help=f"Whether to average embeddings over time dimension, 0 for False, 1 for True",
+#     )
+#     parser.add_argument(
+#         "--max-epochs", type=int, default=100, help="Max number of epochs to train"
+#     )
+#     parser.add_argument(
+#         "--patience",
+#         type=int,
+#         default=5,
+#         help="Number of epochs to train after no improvement in validation loss",
+#     )
+#     parser.add_argument(
+#         "--gpus", type=int, default=1, help="Number of gpus to use for training"
+#     )
+#     parser.add_argument("--seed", type=int, default=42, help="Random seed")
+#     parser.add_argument("--bs", type=int, default=8, help="Batch size")
+#     # model args
+#     parser.add_argument(
+#         "--emb-dim", type=int, default=512, help="Size of signal embeddings"
+#     )
+#     parser.add_argument(
+#         "--context-dim", type=int, default=256, help="Size of context embeddings"
+#     )
+#     parser.add_argument(
+#         "--K",
+#         type=int,
+#         default=12,
+#         help="Number of timestamps to predict in the future",
+#     )
+#     parser.add_argument(
+#         "--n-neg",
+#         type=int,
+#         default=128,
+#         help="Number of negative samples per one positive example to use in loss calculations",
+#     )
+#     parser.add_argument(
+#         "--n-pos",
+#         type=int,
+#         default=10,
+#         help="Number of positive samples sampled from one sequence to use in loss calculations",
+#     )
+#     parser.add_argument(
+#         "--encoder",
+#         required=False,
+#         default="ResnetEncoder",
+#         type=str,
+#         help="type of Encoder in CPC model",
+#     )
+#     parser.add_argument(
+#         "--rnn",
+#         required=False,
+#         default="GRU",
+#         type=str,
+#         help="type of RNN in CPC model",
+#     )
+#     parser.add_argument(
+#         "--decoder",
+#         required=False,
+#         default="Linear",
+#         type=str,
+#         help="type of decoders (predicting next timestamps) in CPC model",
+#     )
+#     parser.add_argument(
+#         "--data-mode",
+#         required=False,
+#         default="non-overlap",
+#         type=str,
+#         help=f"Data mode to use for training. Available: {available_data_modes}",
+#     )
+#     return parser

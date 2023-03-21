@@ -1,12 +1,12 @@
 import torch
 from torch import nn
 import pytorch_lightning as pl
-from torchmetrics import Accuracy
 from torchaudio.transforms import MFCC
 from pathlib import Path
 from typing import Union
 from ..cpc.models import CPC_base_model
 from .cpc_facebook import load_cpc_features
+from .lm_baselines import LM_encoder
 
 
 
@@ -70,6 +70,7 @@ class CPC_encoder(nn.Module):
         :param avg_over_time: whether to average embeddings over time dimension
         :return: torch.tensor representing features for the signal,
         of shape 
+        for all cpc-*, except cpc-facebook:
         if avg_over_time = False:
             if emb_mode==c_last: [B, 256]
             if emb_mode==c: [B, N // 160, 256]
@@ -78,6 +79,8 @@ class CPC_encoder(nn.Module):
             if emb_mode==c_last: [B, 256]
             if emb_mode==c: [B, 256]
             if emb_mode==z: [B, 512]
+
+        for cpc-facebook [B, N//160, 256] or [B, 256] correspondingly
         """
         z_emb, c_emb = self.model(x)
 
@@ -130,7 +133,7 @@ class ClassifierModel(pl.LightningModule):
     ):
         super().__init__()
         """
-        :param feature_mode: method of encoding the signal, one of {"mfcc", "cpc-random", "cpc-pretrained", "cpc-fully"}
+        :param feature_mode: method of encoding the signal, one of {"mfcc", "cpc-random", "cpc-pretrained", "cpc-fully", "wav2vec2"}
         :param task: classification task - speaker or phone
         :param cpc_model: if not None, the CPC model that transforms signal for classification
         :param in_dim: input dim to Linear Classifier
@@ -142,6 +145,7 @@ class ClassifierModel(pl.LightningModule):
         :param avg_over_time: whether to average features over time dimension
         :param normalize_cpc: whether to perform L2-normalization to vectors (only to CPC vectors)
         """
+        self.save_hyperparameters()
         if feature_mode == "mfcc":
             self.encoder = MFCC_Encoder(
                 avg_over_time=avg_over_time
@@ -165,6 +169,10 @@ class ClassifierModel(pl.LightningModule):
             cpc_model = load_cpc_features(torch.load(cpc_ckpt_path))
             # normalization inside cpc model 
             self.encoder = CPC_encoder(cpc_model, emb_mode=emb_mode, normalize=False, avg_over_time=avg_over_time)
+            self.encoder.eval()
+            self.encoder.requires_grad_(False)
+        elif feature_mode == 'wav2vec2' or feature_mode == 'hubert':
+            self.encoder = LM_encoder(avg_over_time=avg_over_time, model=feature_mode, emb_mode=emb_mode)
             self.encoder.eval()
             self.encoder.requires_grad_(False)
 

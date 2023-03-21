@@ -1,0 +1,19 @@
+defaults: 
+  - data: train_libri #train_libri, test_libri
+  - cpc: resnet_gru_linear #resnet_gru_linear, bigresnet_gru_linear, cpcencoder_gru_linear
+  - features: cpc_pretrained # cpc-pretrained, mfcc, cpc-fully, cpc-random, cpc-facebook
+  - task: speaker_avg # speaker_avg, speaker_not_avg, phone
+  - classifier: single # single, two
+  - emb_mode: context # encoder, context, context_last
+  - output: baseline # baseline, pretrained
+  - cpc_ckpt: none #mixed-k12, same-k12, same-k12-overlap
+
+train_params:
+  max_epochs: 200
+  patience: 10
+  gpus: 1
+  seed: 42
+  bs : 64
+  normalize_cpc: 1
+  class_model_lr: 0.0002
+  in_dim: 256
