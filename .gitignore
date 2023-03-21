@@ -1,4 +1,4 @@
-data/
+/data/
 .idea/
 src/__pycache__/
 src/cpc/__pycache__/
@@ -12,4 +12,3 @@ multirun/
 outputs/
 Dockerfile2
 hydra_experiments.md
-configs/
