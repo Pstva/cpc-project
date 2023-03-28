@@ -5,6 +5,7 @@ defaults:
   - sample: mixed_exclude
   - architecture: resnet
   - output: base
+  - aug: none
 
 K: 12
 model_name: cpc-base

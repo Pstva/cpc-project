@@ -1,2 +1,1 @@
-log_root: logs/classifier/baseline
-ckpt_root: models/classifier/baseline
+extra_path: baseline

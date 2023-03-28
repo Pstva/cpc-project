@@ -10,11 +10,55 @@ from copy import deepcopy
 import torchaudio
 
 
+
+def augment_sequence(sig: torch.tensor, augs: dict[tuple[str], callable]) -> list[torch.tensor]:
+    """
+    :param sig: sequence for augmentation
+    :param aug: dict with augmentation groups and augmentation function
+
+    For example:
+
+    {
+        ("past", "future_pos") : some_aug_func1,
+        ("future_neg") : some_aug_func2,
+    }
+    means that sequence  will be augmented with function "some_aug_func1" once and represent "past" and "future_pos" (the same sequence for both of them),
+    and it will be augmented with "some_aug_func2" to obtain "future_neg" part
+
+    Only [past, future_pos, future_neg] values can be in tuples that represents augmentation groups. 
+    Each of them should be in some tuple and can be only once.
+    
+    Returns list with signals for all the parts in the order: [past, future_pos, future_neg]
+    """
+    aug_parts = [None, None, None]
+    for aug_group, aug_func in augs.items(): 
+        if aug_func is None:
+            aug_sig = sig
+        else:
+            aug_sig = aug_func(sig)
+        for aug_part in aug_group:
+            if aug_part == 'past':
+                assert aug_parts[0] is None, "'past' part of sequence is repeated several times in augmentation groups"
+                aug_parts[0] = aug_sig
+            elif aug_part == 'future_pos':
+                assert aug_parts[1] is None, "'future_pos' part of sequence is repeated several times in augmentation groups"
+                aug_parts[1] = aug_sig
+            elif aug_part == 'future_neg':
+                assert aug_parts[2] is None, "'future_neg' part of sequence is repeated several times in augmentation groups"
+                aug_parts[2] = aug_sig
+        
+    for aug in aug_parts:
+        assert aug is not None, "Not all the parts [past, future_pos, future_neg] are found in augmentation groups"
+    return aug_parts
+
+
 class LibriSpeech(Dataset):
-    def __init__(self, data_path: Union[str, Path]) -> None:
+    def __init__(
+        self, data_path: Union[str, Path], aug=dict[tuple[str], callable]
+    ) -> None:
         """
         :param data_path: path to the folder with wav files
-        Files
+        :param aug: dict with augmentation groups and augmentation function, see augment_sequence function.
         """
         self.root = data_path
         self.window_paths = os.listdir(data_path)
@@ -34,13 +78,19 @@ class LibriSpeech(Dataset):
                 self.metadata[:, 1] == speaker
             ]
 
+        self.aug = aug
+
     def __len__(self) -> int:
         return len(self.window_paths)
 
     def __getitem__(self, item) -> torch.tensor:
         _, sig = io.wavfile.read(os.path.join(self.root, self.window_paths[item]))
         sig = torch.from_numpy(sig).view(1, -1)
-        return sig
+        if self.aug is None:
+            return sig, sig, sig
+
+        past, future_pos, future_neg = augment_sequence(sig, self.aug)
+        return past, future_pos, future_neg
 
 
 class BatchSampler(Sampler):
@@ -112,18 +162,27 @@ class LibriSpeechOverlap(torchaudio.datasets.LIBRISPEECH):
     """
     Expands the original LIBRISPEECH dataset from torchaudio for sampling random window from audios
     """
-    def __init__(self, 
-                 root: Union[str, Path], 
-                 url: str = 'train-clean-100', 
-                 folder_in_archive: str = 'LibriSpeech', 
-                 window_length: int = 20480):
+
+    def __init__(
+        self,
+        root: Union[str, Path],
+        aug: dict[tuple[str], callable],
+        url: str = "train-clean-100",
+        folder_in_archive: str = "LibriSpeech",
+        window_length: int = 20480
+    ):
         """
         :param root: Path to the directory where the dataset is found or downloaded.
+        :param aug: dict with augmentation groups and augmentation function, see augment_sequence function.
+        if None, then no augmentations performed
         :param url: The URL to download the dataset from, or the type of the dataset to dowload. Allowed type values are "dev-clean", "dev-other", "test-clean", "test-other", "train-clean-100", "train-clean-360" and "train-other-500". (default: "train-clean-100")
         :param folder_in_archive: The top-level directory of the dataset.
         :param window_length: length of the window that will be sampled from the ith audio in __getitem__(i). Default: 20480
+        
         """
-        super().__init__(root=root, url=url, folder_in_archive=folder_in_archive, download=False)
+        super().__init__(
+            root=root, url=url, folder_in_archive=folder_in_archive, download=False
+        )
         self.window_length = window_length
         # data for sampling
         self.speaker_ids = np.array([self.get_metadata(i)[3] for i in range(len(self))])
@@ -132,21 +191,33 @@ class LibriSpeechOverlap(torchaudio.datasets.LIBRISPEECH):
         for speaker in speakers:
             self.speaker2ids[speaker] = np.nonzero(self.speaker_ids == speaker)
 
+        self.aug = aug
+
     def sample_window(self, sig):
         if sig.shape[1] <= self.window_length:
-            return torch.pad(sig, (0, self.window_length-sig.shape[1]))
+            return torch.pad(sig, (0, self.window_length - sig.shape[1]))
         # choose the timestamp from which we will take window of length 'self.window_length'
-        ind = torch.randint(0, sig.shape[1] - self.window_length, size=(1, ))
+        ind = torch.randint(0, sig.shape[1] - self.window_length, size=(1,))
         # return the window starting at ind
-        return sig[:, ind:ind+self.window_length]
+        return sig[:, ind : ind + self.window_length]
 
-    def __getitem__(self, item) -> torch.tensor:
+    def get_libri_item(self, item):
         info = super().__getitem__(item)
         full_sig = info[0].reshape(1, -1)
         sig = self.sample_window(full_sig)
         return sig
 
+    def __getitem__(self, item) -> torch.tensor:
+        # getting sample of length 20480 from the audio
+        sig = self.get_libri_item(item)
+        if self.aug is None:
+            return sig, sig, sig
+
+        past, future_pos, future_neg = augment_sequence(sig, self.aug)
+        return past, future_pos, future_neg
 
 
 if __name__ == "__main__":
-    data = LibriSpeechOverlap("/workspaces/diploma_repo/data/dev-clean", "dev-clean", "LibriSpeech")
+    data = LibriSpeechOverlap(
+        "/workspaces/diploma_repo/data/dev-clean", "dev-clean", "LibriSpeech"
+    )

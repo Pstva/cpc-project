@@ -1,2 +1,2 @@
 task: speaker
-avg_over_time: 1
+avg_mode: avg

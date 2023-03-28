@@ -12,3 +12,4 @@ multirun/
 outputs/
 Dockerfile2
 hydra_experiments.md
+notebooks/t.ipynb

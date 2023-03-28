@@ -1,2 +1,1 @@
-log_root: logs/classifier/lm
-ckpt_root: models/classifier/lm
+extra_path: lm

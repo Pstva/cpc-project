@@ -1,2 +1,1 @@
-log_root: logs/classifier/cpc_test
-ckpt_root: models/classifier/cpc_test
+extra_path: cpc_test

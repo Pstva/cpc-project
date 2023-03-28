@@ -1,5 +1,6 @@
 import torch
 from torch import nn
+import numpy as np
 import pytorch_lightning as pl
 from torchaudio.transforms import MFCC
 from pathlib import Path
@@ -43,10 +44,13 @@ class MFCC_Encoder(nn.Module):
 
 
 class CPC_encoder(nn.Module):
-    def __init__(self, cpc_model: nn.Module, 
-                 emb_mode: str, 
-                 normalize: bool = True,
-                 avg_over_time: bool = False):
+    def __init__(
+        self,
+        cpc_model: nn.Module,
+        emb_mode: str,
+        normalize: bool = True,
+        avg_over_time: bool = False,
+    ):
         super().__init__()
         self.model = cpc_model
         self.emb_mode = emb_mode
@@ -69,7 +73,7 @@ class CPC_encoder(nn.Module):
         :param normalize: whether to perform L2-normalization to vectors
         :param avg_over_time: whether to average embeddings over time dimension
         :return: torch.tensor representing features for the signal,
-        of shape 
+        of shape
         for all cpc-*, except cpc-facebook:
         if avg_over_time = False:
             if emb_mode==c_last: [B, 256]
@@ -88,14 +92,16 @@ class CPC_encoder(nn.Module):
             emb = c_emb
         elif self.emb_mode == "z":
             emb = z_emb
-        elif self.emb_mode == 'c_last':
+        elif self.emb_mode == "c_last":
             emb = c_emb[:, -1, :]
         else:
             raise ValueError(f"Unknown embeddings mode: {self.emb_mode}")
+
         if self.avg_over_time and self.emb_mode in ["c", "z"]:
             emb = emb.mean(dim=1)
         if self.normalize:
             emb = torch.nn.functional.normalize(emb, dim=-1)
+
         return emb
 
 
@@ -125,11 +131,11 @@ class ClassifierModel(pl.LightningModule):
         cpc_ckpt_path: Union[str, Path] = None,
         classifier_layers_num: int = 1,
         emb_mode: str = "c",
-        avg_over_time: bool = False,
+        avg_mode: str = "not_avg",
         normalize_cpc: bool = True,
         encoder="ResnetEncoder",
-        rnn: str = 'GRU',
-        decoder: str = 'Linear'
+        rnn: str = "GRU",
+        decoder: str = "Linear",
     ):
         super().__init__()
         """
@@ -142,43 +148,64 @@ class ClassifierModel(pl.LightningModule):
         :param cpc_ckpt_path: path to the checkpoint of CPC_base_model (if needed)
         :param classifier_layers_num: the number of linear layers in classifier
         :param emb_mode: one of [c, z, c_last] (only relevant for cpc modes)
-        :param avg_over_time: whether to average features over time dimension
+        :param avg_mode: whether to average features over time dimension and how (in speaker classification task)
+        available modes:
+            + not_avg - not average, predict class for each window that has embedding
+            + avg - average window embeddings for the whole sequence, one label for sequence
+            + avg_pred - predict classes for windows, average predictions to obtain one label per class
         :param normalize_cpc: whether to perform L2-normalization to vectors (only to CPC vectors)
         """
         self.save_hyperparameters()
+        avg_over_time = (True if avg_mode == "avg" else False)
         if feature_mode == "mfcc":
-            self.encoder = MFCC_Encoder(
-                avg_over_time=avg_over_time
-            )
+            
+            self.encoder = MFCC_Encoder(avg_over_time=avg_over_time)
         elif feature_mode == "cpc-random":
             cpc_model = CPC_base_model(encoder=encoder, rnn=rnn, decoder=decoder).model
-            self.encoder = CPC_encoder(cpc_model, emb_mode, normalize_cpc, avg_over_time)
+            self.encoder = CPC_encoder(
+                cpc_model, emb_mode, normalize_cpc, avg_over_time
+            )
             self.encoder.eval()
             self.encoder.requires_grad_(False)
         elif feature_mode == "cpc-pretrained":
-            cpc_model = CPC_base_model(encoder=encoder, rnn=rnn, decoder=decoder).load_from_checkpoint(cpc_ckpt_path).model
-            self.encoder = CPC_encoder(cpc_model, emb_mode, normalize_cpc, avg_over_time)
+            cpc_model = (
+                CPC_base_model(encoder=encoder, rnn=rnn, decoder=decoder)
+                .load_from_checkpoint(cpc_ckpt_path)
+                .model
+            )
+            self.encoder = CPC_encoder(
+                cpc_model, emb_mode, normalize_cpc, avg_over_time
+            )
             self.encoder.eval()
             self.encoder.requires_grad_(False)
         elif feature_mode == "cpc-fully":
             cpc_model = CPC_base_model(encoder=encoder, rnn=rnn, decoder=decoder).model
-            self.encoder = CPC_encoder(cpc_model, emb_mode, normalize_cpc, avg_over_time)
+            self.encoder = CPC_encoder(
+                cpc_model, emb_mode, normalize_cpc, avg_over_time
+            )
             self.encoder.train()
             self.encoder.requires_grad_(True)
-        elif feature_mode == 'cpc-facebook':
+        elif feature_mode == "cpc-facebook":
             cpc_model = load_cpc_features(torch.load(cpc_ckpt_path))
-            # normalization inside cpc model 
-            self.encoder = CPC_encoder(cpc_model, emb_mode=emb_mode, normalize=False, avg_over_time=avg_over_time)
+            # normalization inside cpc model
+            self.encoder = CPC_encoder(
+                cpc_model,
+                emb_mode=emb_mode,
+                normalize=False,
+                avg_over_time=avg_over_time,
+            )
             self.encoder.eval()
             self.encoder.requires_grad_(False)
-        elif feature_mode == 'wav2vec2' or feature_mode == 'hubert':
-            self.encoder = LM_encoder(avg_over_time=avg_over_time, model=feature_mode, emb_mode=emb_mode)
+        elif feature_mode == "wav2vec2" or feature_mode == "hubert":
+            self.encoder = LM_encoder(
+                avg_over_time=avg_over_time, model=feature_mode, emb_mode=emb_mode
+            )
             self.encoder.eval()
             self.encoder.requires_grad_(False)
 
         self.feature_mode = feature_mode
         self.emb_mode = emb_mode
-        self.avg_over_time = avg_over_time
+        self.avg_mode = avg_mode
 
         self.classifier = LinearClassifier(in_dim, out_dim, classifier_layers_num)
         self.task = task
@@ -200,25 +227,65 @@ class ClassifierModel(pl.LightningModule):
         """
         loss_f = nn.CrossEntropyLoss()
         if self.task == "speaker":
-            if self.avg_over_time:
+            if self.avg_mode == "avg":
                 # one embedding for the whole sequence
                 x, y = batch
                 res = self(x)
                 label_preds = torch.argmax(res, dim=1)
                 loss_f = nn.CrossEntropyLoss()
                 loss = loss_f(res, y)
-                return {"loss": loss, "TP": torch.sum(label_preds == y), "all_count": y.shape[0]}
-            else:
+                return {
+                    "loss": loss,
+                    "TP": torch.sum(label_preds == y),
+                    "all_count": y.shape[0],
+                }
+            elif self.avg_mode == "not_avg":
                 # separate embeddings for all timestamps in the sequence
                 x, y = batch
-                
+
                 preds = self(x)
-                y = y.reshape(x.shape[0], 1).expand(preds.shape[0], preds.shape[1]).flatten()
+                y = (
+                    y.reshape(x.shape[0], 1)
+                    .expand(preds.shape[0], preds.shape[1])
+                    .flatten()
+                )
 
                 preds = preds.view(-1, self.out_dim)
                 label_preds = torch.argmax(preds, dim=1)
                 loss = loss_f(preds, y)
-                return {"loss": loss, "TP": torch.sum(label_preds == y), "all_count": y.shape[0]}
+                return {
+                    "loss": loss,
+                    "TP": torch.sum(label_preds == y),
+                    "all_count": y.shape[0],
+                }
+            else:
+                x, y = batch
+                preds = self(x) #[B, N, out_dim]
+                y_flatten = (
+                    y.reshape(x.shape[0], 1)
+                    .expand(preds.shape[0], preds.shape[1])
+                    .flatten()
+                )
+
+                loss = loss_f(preds.view(-1, self.out_dim), y_flatten)
+
+                window_preds = torch.argmax(preds, dim=-1) #[B, N]
+
+                def bincount2d(arr, bins=None):
+                    if bins is None:
+                        bins = np.max(arr) + 1
+                    count = np.zeros(shape=[len(arr), bins], dtype=np.int64)
+                    indexing = (np.ones_like(arr).T * np.arange(len(arr))).T
+                    np.add.at(count, (indexing, arr), 1)
+                    return count
+                
+                seq_preds = np.argmax(bincount2d(window_preds.cpu().numpy()), axis=-1)
+                return {
+                    "loss": loss,
+                    "TP": np.sum(seq_preds == y.cpu().numpy()),
+                    "all_count": y.shape[0],
+                }
+
         # phoneme task
         else:
             # separate embeddings for all timestamps in the sequence
@@ -229,7 +296,11 @@ class ClassifierModel(pl.LightningModule):
             y = y.flatten()
             mask = mask.flatten()
             loss = loss_f(preds[mask], y[mask])
-            return {"loss": loss, "TP": torch.sum(label_preds == y), "all_count": y.shape[0]}
+            return {
+                "loss": loss,
+                "TP": torch.sum(label_preds == y),
+                "all_count": y.shape[0],
+            }
 
     def training_step(
         self, batch: torch.tensor, batch_nb: int

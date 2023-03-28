@@ -1,2 +1,1 @@
-log_root: logs/classifier/lm_test
-ckpt_root: models/classifier/lm_test
+extra_path: lm_test

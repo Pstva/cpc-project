@@ -4,12 +4,12 @@ import torch.nn.functional as F
 
 
 def load_cpc_features(state_dict):
-
     config = state_dict["config"]
     weights = state_dict["weights"]
     encoder = CPCEncoder(config["hiddenEncoder"])
-    ar_net = CPCAR(config["hiddenEncoder"], config["hiddenGar"], False,
-                   config["nLevelsGRU"])
+    ar_net = CPCAR(
+        config["hiddenEncoder"], config["hiddenGar"], False, config["nLevelsGRU"]
+    )
 
     model = CPCModel(encoder, ar_net)
     model.load_state_dict(weights, strict=False)
@@ -19,16 +19,10 @@ def load_cpc_features(state_dict):
 
 
 class ChannelNorm(nn.Module):
-
-    def __init__(self,
-                 numFeatures,
-                 epsilon=1e-05,
-                 affine=True):
-
+    def __init__(self, numFeatures, epsilon=1e-05, affine=True):
         super(ChannelNorm, self).__init__()
         if affine:
-            self.weight = nn.parameter.Parameter(
-                torch.Tensor(1, numFeatures, 1))
+            self.weight = nn.parameter.Parameter(torch.Tensor(1, numFeatures, 1))
             self.bias = nn.parameter.Parameter(torch.Tensor(1, numFeatures, 1))
         else:
             self.weight = None
@@ -44,10 +38,9 @@ class ChannelNorm(nn.Module):
             torch.nn.init.zeros_(self.bias)
 
     def forward(self, x):
-
         cumMean = x.mean(dim=1, keepdim=True)
         cumVar = x.var(dim=1, keepdim=True)
-        x = (x - cumMean)*torch.rsqrt(cumVar + self.epsilon)
+        x = (x - cumMean) * torch.rsqrt(cumVar + self.epsilon)
 
         if self.weight is not None:
             x = x * self.weight + self.bias
@@ -55,10 +48,7 @@ class ChannelNorm(nn.Module):
 
 
 class CPCEncoder(nn.Module):
-
-    def __init__(self,
-                 sizeHidden=512):
-
+    def __init__(self, sizeHidden=512):
         super(CPCEncoder, self).__init__()
         normLayer = ChannelNorm
 
@@ -66,8 +56,7 @@ class CPCEncoder(nn.Module):
         self.batchNorm0 = normLayer(sizeHidden)
         self.conv1 = nn.Conv1d(sizeHidden, sizeHidden, 8, stride=4, padding=2)
         self.batchNorm1 = normLayer(sizeHidden)
-        self.conv2 = nn.Conv1d(sizeHidden, sizeHidden, 4,
-                               stride=2, padding=1)
+        self.conv2 = nn.Conv1d(sizeHidden, sizeHidden, 4, stride=2, padding=1)
         self.batchNorm2 = normLayer(sizeHidden)
         self.conv3 = nn.Conv1d(sizeHidden, sizeHidden, 4, stride=2, padding=1)
         self.batchNorm3 = normLayer(sizeHidden)
@@ -88,16 +77,11 @@ class CPCEncoder(nn.Module):
 
 
 class CPCAR(nn.Module):
-
-    def __init__(self,
-                 dimEncoded,
-                 dimOutput,
-                 keepHidden,
-                 nLevelsGRU):
-
+    def __init__(self, dimEncoded, dimOutput, keepHidden, nLevelsGRU):
         super(CPCAR, self).__init__()
-        self.baseNet = nn.LSTM(dimEncoded, dimOutput,
-                               num_layers=nLevelsGRU, batch_first=True)
+        self.baseNet = nn.LSTM(
+            dimEncoded, dimOutput, num_layers=nLevelsGRU, batch_first=True
+        )
         self.hidden = None
         self.keepHidden = keepHidden
 
@@ -105,7 +89,6 @@ class CPCAR(nn.Module):
         return self.baseNet.hidden_size
 
     def forward(self, x):
-
         try:
             self.baseNet.flatten_parameters()
         except RuntimeError:
@@ -120,11 +103,7 @@ class CPCAR(nn.Module):
 
 
 class CPCModel(nn.Module):
-
-    def __init__(self,
-                 encoder,
-                 AR):
-
+    def __init__(self, encoder, AR):
         super(CPCModel, self).__init__()
         self.gEncoder = encoder
         self.gAR = AR
@@ -136,12 +115,12 @@ class CPCModel(nn.Module):
 
 
 def load_cpc_features(state_dict):
-
     config = state_dict["config"]
     weights = state_dict["weights"]
     encoder = CPCEncoder(config["hiddenEncoder"])
-    ar_net = CPCAR(config["hiddenEncoder"], config["hiddenGar"], False,
-                   config["nLevelsGRU"])
+    ar_net = CPCAR(
+        config["hiddenEncoder"], config["hiddenGar"], False, config["nLevelsGRU"]
+    )
 
     model = CPCModel(encoder, ar_net)
     model.load_state_dict(weights, strict=False)
@@ -156,8 +135,7 @@ class FeatureModule(torch.nn.Module):
     working with CPC trained features.
     """
 
-    def __init__(self, featureMaker, 
-                 normalize=True):
+    def __init__(self, featureMaker, normalize=True):
         super(FeatureModule, self).__init__()
         self.model = featureMaker
         self.normalize = normalize
@@ -193,4 +171,3 @@ class FeatureModule(torch.nn.Module):
         if self.get_encoded:
             return self.config["hiddenEncoder"]
         return self.config["hiddenGar"]
-

@@ -1,5 +1,5 @@
 defaults: 
-  - data: train_libri #train_libri, test_libri
+  - data: train_libri #train_libri, test_libri, voxceleb1_id
   - cpc: resnet_gru_linear #resnet_gru_linear, bigresnet_gru_linear, cpcencoder_gru_linear
   - features: cpc_pretrained # cpc-pretrained, mfcc, cpc-fully, cpc-random, cpc-facebook
   - task: speaker_avg # speaker_avg, speaker_not_avg, phone
@@ -7,6 +7,9 @@ defaults:
   - emb_mode: context # encoder, context, context_last
   - output: baseline # baseline, pretrained
   - cpc_ckpt: none #mixed-k12, same-k12, same-k12-overlap
+
+log_root: logs/classifier/
+ckpt_root: models/classifier/
 
 train_params:
   max_epochs: 200

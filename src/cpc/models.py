@@ -2,7 +2,7 @@ import torch
 from torch import nn
 import pytorch_lightning as pl
 from .loss import info_nce_loss, sample_positive_negative_ind
-from typing import Callable, Tuple
+from typing import Tuple
 from math import ceil, floor
 import torch.nn.functional as F
 
@@ -326,7 +326,7 @@ class CPC_base_model(pl.LightningModule):
         encoder: str = "ResnetEncoder",
         rnn: str = "GRU",
         decoder: str = "Linear",
-        optimizer: str = "Adam"
+        optimizer: str = "Adam",
     ):
         """
         :param emb_dim: size of embeddings (output dim after encoder)
@@ -357,21 +357,24 @@ class CPC_base_model(pl.LightningModule):
         self.optimizer = optimizer
 
     def forward(
-        self, x: torch.tensor, deterministic=False
+        self, x_past: torch.tensor, x_future_pos:  torch.tensor, x_future_neg: torch.tensor, deterministic=False
     ) -> Tuple[list[torch.tensor], list[torch.tensor]]:
         """
         :param x: torch.tensor of shape [B, C, N]
         where
-            B - batch size
-            C - number of audio channels (=1)
-            N - length of audio signal
+                B - batch size
+                C - number of audio channels (=1)
+                N - length of audio signal
 
         for each signal i=0...B-1, negative samples are derived from all other signals j!=i
         :param deterministic: if True, indices for positive and negative samples are derived deterministically
         :return: (losses, accs)
         """
-        z_emb, c_emb = self.model(x)
-        B, N, emb_dim = z_emb.shape
+        z_emb_past, c_emb_past = self.model(x_past)
+        z_emb_pos = self.model.encoder(x_future_pos).transpose(1, 2)
+        z_emb_neg = self.model.encoder(x_future_neg).transpose(1, 2)
+
+        B, N, emb_dim = z_emb_past.shape
 
         losses, accs = [], []
 
@@ -385,7 +388,7 @@ class CPC_base_model(pl.LightningModule):
         )
 
         # selecting c_t
-        positive_c_emb = c_emb[
+        positive_c_emb = c_emb_past[
             torch.arange(0, B).view(-1, 1), pos_win_idx, :
         ]  # [B, positive_num, emb_dim]
         # predicting query (K predictions of z_pred for positive samples)
@@ -393,20 +396,14 @@ class CPC_base_model(pl.LightningModule):
             positive_c_emb
         )  # [B, positive_num, K, emb_dim]
 
-        # # selecting negative examples (same for all k)
-        # negative_z_emb = z_emb[
-        #     neg_b_idx, neg_win_idx, :
-        # ]  # [negative_num, B, positive_num, emb_dim]
-        # negative_z_emb = negative_z_emb.permute(1, 2, 0, 3).reshape(-1, self.n_neg, emb_dim)
-
         for k in range(self.K):
             # taking positive examples for kth timestamp (z_{t+k})
-            positive_z_emb = z_emb[
+            positive_z_emb = z_emb_pos[
                 torch.arange(0, B).view(-1, 1), pos_win_idx + k + 1, :
             ]  # [B, positive_num, emb_dim]
             positive_z_emb = positive_z_emb.reshape(-1, emb_dim)
             # taking negative examples for kth timestamp (z_{n+k})
-            negative_z_emb = z_emb[
+            negative_z_emb = z_emb_neg[
                 neg_b_idx, neg_win_idx + k + 1, :
             ]  # [negative_num, B, positive_num, emb_dim]
             negative_z_emb = negative_z_emb.permute(1, 2, 0, 3).reshape(
@@ -433,8 +430,8 @@ class CPC_base_model(pl.LightningModule):
         :param deterministic
         :return: dict with loss and accuracies for the current batch
         """
-        x = batch
-        losses, accs = self(x, deterministic=deterministic)
+        x_past, x_future_pos, x_future_neg = batch
+        losses, accs = self(x_past, x_future_pos, x_future_neg, deterministic=deterministic)
         loss = torch.stack(losses).mean()
         all_accs = torch.stack(accs)
         avg_acc = torch.stack(accs).mean()
@@ -520,9 +517,7 @@ class CPC_base_model(pl.LightningModule):
                 self.model.parameters(), lr=2e-4, weight_decay=5e-4
             )
         elif self.optimizer == "AdamW":
-            optimizer = torch.optim.Adam(
-                self.model.parameters(), lr=2e-4
-            )
+            optimizer = torch.optim.Adam(self.model.parameters(), lr=2e-4)
         lr_scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer, mode="max", factor=0.1, patience=3, verbose=True
         )
@@ -534,111 +529,3 @@ class CPC_base_model(pl.LightningModule):
         }
 
         return [optimizer], [lr_dict]
-
-
-#
-#
-# class CPC_aug_model(CPC_base_model):
-#     def __init__(
-#         self,
-#         emb_dim: int = 512,
-#         context_dim: int = 256,
-#         K: int = 12,
-#         positive_examples_per_batch: int = 10,
-#         negative_examples_per_positive: int = 128,
-#         neg_samples_mode: str = 'include-current',
-#         augmentation: Callable = None,
-#         augmenation_mode: str = None
-#     ):
-#         """
-#         :param emb_dim: size of embeddings (output dim after encoder)
-#         :param context_dim: size of context embeddings (output dim after rnn)
-#         :param K: number of timestamps to predict in the future
-#         :param positive_examples_per_batch: number of positive samples to derive from each sequence on each step
-#             (-1 for just using the whole batch as positive examples)
-#         :param negative_examples_per_positive: number of negative samples per positive example to use in computing info_nce_loss
-#         :param neg_samples_mode: method of sampling negative examples, one of ['same-sequence', 'include-current', 'exclude-current']
-#         :param augmentation: function that perform augmentation
-#         :param augmenation_mode: method of augmenting the positive and negative examples, one of ['past', 'past+future']
-#         """
-#         super().__init__()
-#         self.n_pos = positive_examples_per_batch
-#         self.n_neg = negative_examples_per_positive
-#         self.K = K
-#         self.model = CPC(emb_dim=emb_dim, context_dim=context_dim, K=K)
-#         self.neg_samples_mode = neg_samples_mode
-#         self.aug_f = augmentation
-#         self.aug_mode = augmenation_mode
-#
-#     def forward(
-#         self, x: torch.tensor, deterministic=False
-#     ) -> (list[torch.tensor], list[torch.tensor]):
-#         """
-#         :param x: torch.tensor of shape [B, C, N]
-#         where
-#             B - batch size
-#             C - number of audio channels (=1)
-#             N - length of audio signal
-#
-#         for each signal i=0...B-1, negative samples are derived from all other signals j!=i
-#         :param deterministic: if True, indices for positive and negative samples are derived deterministically
-#         :return: (losses, accs)
-#         """
-#         if self.aug_f is not None:
-#             if self.aug_mode == 'past':
-#                 x_past = self.aug_f(x)
-#                 z_emb_past, c_emb_past = self.model(x_past)
-#                 z_emb_future, c_emb_future = self.model(x)
-#             elif self.aug_mode == 'future':
-#                 x_past = self.aug_f(x)
-#                 x_future = self.aug_f(x)
-#                 z_emb_past, c_emb_past = self.model(x_past)
-#                 z_emb_future, c_emb_future = self.model(x_future)
-#         else:
-#             # no augmentations
-#             z_emb_past, c_emb_past = self.model(x)
-#             z_emb_future, c_emb_future = z_emb_past, c_emb_past
-#
-#         B, N, emb_dim = z_emb_past.shape
-#
-#         losses, accs = [], []
-#
-#         pos_win_idx, neg_b_idx, neg_win_idx = sample_positive_negative_ind(
-#             B,
-#             N - self.K,
-#             self.n_pos,
-#             self.n_neg,
-#             random_seed=(2147483647 if deterministic else None),
-#             neg_samples_mode=self.neg_samples_mode
-#         )
-#
-#         # selecting c_t
-#         positive_c_emb = c_emb_past[
-#                          torch.arange(0, B).view(-1, 1), pos_win_idx, :
-#                          ]  # [B, positive_num, emb_dim]
-#         # predicting query (K predictions of z_pred for positive samples)
-#         positive_preds = self.model.predict(
-#             positive_c_emb
-#         )  # [B, positive_num, K, emb_dim]
-#
-#         for k in range(self.K):
-#             # taking positive examples for kth timestamp (z_{t+k})
-#             positive_z_emb = z_emb_future[
-#                      torch.arange(0, B).view(-1, 1), pos_win_idx + k + 1, :
-#                  ]  # [B, positive_num, emb_dim]
-#             positive_z_emb = positive_z_emb.reshape(-1, emb_dim)
-#             # taking negative examples for kth timestamp (z_{n+k})
-#             negative_z_emb = z_emb_future[
-#                              neg_b_idx, neg_win_idx + k + 1, :
-#                              ]  # [negative_num, B, positive_num, emb_dim]
-#             negative_z_emb = negative_z_emb.permute(1, 2, 0, 3).reshape(-1, self.n_neg, emb_dim)
-#
-#             # taking prediction for c_{t+k}
-#             query = positive_preds[:, :, k, :].reshape(-1, emb_dim)
-#
-#             # calculating loss and accuracy for a given k
-#             k_loss, k_acc = info_nce_loss(query, positive_z_emb, negative_z_emb)
-#             losses.append(k_loss)
-#             accs.append(k_acc)
-#
-#         return losses, accs

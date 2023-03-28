@@ -1,5 +1,6 @@
 from .models import ClassifierModel
 from .data import SpeakerClassDataset, PhonemeClassDataset
+from .voxceleb import VoxCelebDataset
 import torch
 import pytorch_lightning as pl
 from pytorch_lightning.callbacks.early_stopping import EarlyStopping
@@ -12,12 +13,22 @@ from omegaconf import DictConfig, OmegaConf
 import os
 
 
-available_modes = {"mfcc", "cpc-random", "cpc-pretrained", "cpc-fully", 'cpc-facebook', "wav2vec2", 'hubert'}
+available_modes = {
+    "mfcc",
+    "cpc-random",
+    "cpc-pretrained",
+    "cpc-fully",
+    "cpc-facebook",
+    "wav2vec2",
+    "hubert",
+}
 available_tasks = {"speaker", "phone"}
+available_avg_modes = {"not_avg": 0, "avg": 1, "avg_pred": 2} # only for speaker task
 
 
-
-@hydra.main(version_base=None, config_path="../../conf/classifiers", config_name="config")
+@hydra.main(
+    version_base=None, config_path="../../conf/classifiers", config_name="config"
+)
 def train_model(args: DictConfig):
     # fixing seed
     set_seed(args.train_params.seed)
@@ -30,41 +41,59 @@ def train_model(args: DictConfig):
     ), f"task {args.task.task} not in available tasks, can be one of {available_tasks}"
 
     assert (
+        args.task.avg_mode in available_avg_modes
+    ), f"average mode {args.task.avg_mode} not in available tasks, can be one of {available_avg_modes}"
+
+    assert (
         args.classifier.layers > 0
     ), f"The number of linear layers should be more than 1, {args.classifier.layers} was given"
 
     if args.features.features_mode[:3] == "cpc":
         assert args.emb_mode is not None
 
-    if args.task.task == "speaker":
-        out_dim = args.data.speaker_out_dim
-        data = SpeakerClassDataset(
-            data_path=args.data.train_path, split_path=args.data.train_split_path
-        )
-        test_data = SpeakerClassDataset(
-            data_path=args.data.train_path,
-            split_path=args.data.test_split_path,
-            speaker2num=data.speaker2num,
-        )
-    else:
-        out_dim = args.data.phone_out_dim
-        data = PhonemeClassDataset(
-            data_path=args.data.train_path,
-            split_path=args.data.train_split_path,
-            converted_aligned_phones_path=args.data.aligned_phones,
-        )
-        test_data = PhonemeClassDataset(
-            data_path=args.data.train_path,
-            split_path=args.data.test_split_path,
-            converted_aligned_phones_path=args.data.aligned_phones,
+    if args.data.name == "librispeech":
+        if args.task.task == "speaker":
+            out_dim = args.data.speaker_out_dim
+            data = SpeakerClassDataset(
+                data_path=args.data.train_path, split_path=args.data.train_split_path
+            )
+            test_data = SpeakerClassDataset(
+                data_path=args.data.train_path,
+                split_path=args.data.test_split_path,
+                speaker2num=data.speaker2num,
+            )
+        else:
+            out_dim = args.data.phone_out_dim
+            data = PhonemeClassDataset(
+                data_path=args.data.train_path,
+                split_path=args.data.train_split_path,
+                converted_aligned_phones_path=args.data.aligned_phones,
+            )
+            test_data = PhonemeClassDataset(
+                data_path=args.data.train_path,
+                split_path=args.data.test_split_path,
+                converted_aligned_phones_path=args.data.aligned_phones,
+            )
+
+        train_data, val_data = torch.utils.data.random_split(
+            data, [0.7, 0.3], generator=torch.Generator().manual_seed(42)
         )
 
+    elif args.data.name == "voxceleb":
+        out_dim = args.data.speaker_out_dim
+        train_data = VoxCelebDataset(data_path=args.data.path, subset="train")
+        val_data = VoxCelebDataset(data_path=args.data.path, subset="dev")
+        test_data = VoxCelebDataset(data_path=args.data.path, subset="test")
+
     in_dim = args.train_params.in_dim
-    if args.features.features_mode == "wav2vec2" or args.features.features_mode == 'hubert':
+    if (
+        args.features.features_mode == "wav2vec2"
+        or args.features.features_mode == "hubert"
+    ):
         in_dim = 768
-    elif args.features.features_mode == 'cpc-facebook' or args.task.task == 'mfcc':
+    elif args.features.features_mode == "cpc-facebook" or args.task.task == "mfcc":
         pass
-    elif args.emb_mode.mode == 'z':
+    elif args.emb_mode.mode == "z":
         in_dim = 512
 
     pl_model = ClassifierModel(
@@ -73,33 +102,39 @@ def train_model(args: DictConfig):
         in_dim=in_dim,
         out_dim=out_dim,
         class_lr=args.train_params.class_model_lr,
-        cpc_ckpt_path=(args.cpc_ckpt.model_ckpt if args.features.features_mode != 'cpc-facebook' else args.features.model_ckpt),
+        cpc_ckpt_path=(
+            args.cpc_ckpt.model_ckpt
+            if args.features.features_mode != "cpc-facebook"
+            else args.features.model_ckpt
+        ),
         classifier_layers_num=args.classifier.layers,
         emb_mode=args.emb_mode.mode,
         encoder=args.cpc.encoder,
         rnn=args.cpc.rnn,
         decoder=args.cpc.decoder,
-        avg_over_time=bool(args.task.avg_over_time),
-        normalize_cpc=bool(args.train_params.normalize_cpc)
-    )
-
-    train_data, val_data = torch.utils.data.random_split(
-        data, [0.7, 0.3], generator=torch.Generator().manual_seed(42)
+        avg_mode=args.task.avg_mode,
+        normalize_cpc=bool(args.train_params.normalize_cpc),
     )
 
     # defining the dataloaders
-    train_loader = DataLoader(train_data, batch_size=args.train_params.bs, num_workers=12)
+    train_loader = DataLoader(
+        train_data, batch_size=args.train_params.bs, num_workers=12
+    )
     val_loader = DataLoader(val_data, batch_size=args.train_params.bs, num_workers=12)
+
 
     # training
     if args.cpc_ckpt.model_name:
-        save_file = f"{args.cpc_ckpt.model_name}_{args.features.features_mode}_{args.task.task}_layers={args.classifier.layers}_emb={args.emb_mode.mode}_avg={args.task.avg_over_time}"
+        save_file = f"{args.cpc_ckpt.model_name}_{args.features.features_mode}_{args.task.task}_layers={args.classifier.layers}_emb={args.emb_mode.mode}_avg={available_avg_modes[args.task.avg_mode]}"
     else:
-        save_file = f"{args.features.features_mode}_{args.task.task}_layers={args.classifier.layers}_emb={args.emb_mode.mode}_avg={args.task.avg_over_time}"
+        save_file = f"{args.features.features_mode}_{args.task.task}_layers={args.classifier.layers}_emb={args.emb_mode.mode}_avg={available_avg_modes[args.task.avg_mode]}"
     model_ckpt_file = save_file + "_{epoch}_{val_acc:.3f}"
 
+    ckpt_root = os.path.join(args.ckpt_root, args.data.name, args.output.extra_path)
+    log_root = os.path.join(args.log_root, args.data.name, args.output.extra_path)
+
     MyModelCheckpoint = ModelCheckpoint(
-        dirpath=args.output.ckpt_root,
+        dirpath=ckpt_root,
         filename=model_ckpt_file,
         monitor="val_acc",
         mode="max",
@@ -110,13 +145,9 @@ def train_model(args: DictConfig):
         monitor="val_acc", mode="max", patience=args.train_params.patience, verbose=True
     )
 
-    tb_logger = None
-    if args.output.log_root is not None:
-        tb_logger = pl_loggers.TensorBoardLogger(
-            save_dir=args.output.log_root,
-            version=save_file,
-            name=''
-        )
+    tb_logger = pl_loggers.TensorBoardLogger(
+        save_dir=log_root, version=save_file, name=""
+    )
 
     trainer = pl.Trainer(
         max_epochs=args.train_params.max_epochs,
@@ -135,7 +166,7 @@ def train_model(args: DictConfig):
     trainer.test(ckpt_path="best", dataloaders=test_loader)
 
     # saving config
-    with open(os.path.join(args.output.log_root, save_file, "config.yaml"), "w") as f:
+    with open(os.path.join(log_root, save_file, "config.yaml"), "w") as f:
         print("Saving config")
         f.write(OmegaConf.to_yaml(args))
 
@@ -268,6 +299,3 @@ if __name__ == "__main__":
 #     )
 
 #     return parser
-
-
-

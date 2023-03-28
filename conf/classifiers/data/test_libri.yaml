@@ -4,3 +4,4 @@ test_split_path: data/for_classification/test_clean_split/test_split.txt
 aligned_phones: 
 speaker_out_dim: 40
 phone_out_dim:
+name: librispeech

@@ -9,13 +9,14 @@ from .data import BatchSampler, LibriSpeech, LibriSpeechOverlap
 from pytorch_lightning import loggers as pl_loggers
 import hydra
 from omegaconf import DictConfig, OmegaConf
+from .aug import AudioAug
 
 
 available_models = {"cpc_base_model": CPC_base_model}
 available_samplers = ["same-sequence", "same-speaker", "mixed-speaker"]
 available_data_modes = ["non-overlap", "random-overlap"]
+available_augmentations = ["reverb", "add", "pitch"]
 
-# TODO: добавить CPC_aug_model, добавить выбор аугментации из WavAugment
 
 @hydra.main(version_base=None, config_path="../../conf/cpc", config_name="config")
 def train_model(args: DictConfig):
@@ -50,16 +51,44 @@ def train_model(args: DictConfig):
         encoder=args.architecture.encoder,
         rnn=args.architecture.rnn,
         decoder=args.architecture.decoder,
-        optimizer=args.optimizer
+        optimizer=args.optimizer,
     )
+
+    if args.aug == "" or args.aug is None:
+        aug = None
+    else:
+        aug = {}
+        for i, group_augs in args.aug.groups.items(): #ex: {1: "past, future_pos"}
+
+            assert len(group_augs) > 0, f"Zero value for aug group {i}"
+            group_augs_splitted = group_augs.split(",")
+            for a in group_augs_splitted:
+                assert a in ["past", "future_pos", "future_neg"], f"aug group {i}: unknown seq part {a}"
+            
+            if len(args.aug.augs[i]) == 0:
+                aug[group_augs_splitted] = None
+            else:
+                aug_funcs = args.aug.augs[i].split(",") #ex: {1: "pitch,add,reverb"}
+                for a in aug_funcs:
+                    assert a in available_augmentations, f"aug func {a}: unknown  augmentation, can be one of {available_augmentations}"
+
+                augs_kwargs = {a: args.aug[a] for a in aug_funcs} #ex: {"pitch": {"min_shift": 0, "max_shift": 1}}
+
+                aug[tuple(group_augs_splitted)] = AudioAug(augs=augs_kwargs, prob=args.aug.prob, sample_rate=16000, x_size=20480)
 
     # defining the data and dataloaders
     if args.data.data_mode == "non-overlap":
-        train_data = LibriSpeech(args.data.train_path)
-        val_data = LibriSpeech(args.data.val_path)
+        train_data = LibriSpeech(
+            data_path=args.data.train_path, aug=aug)
+        val_data = LibriSpeech(args.data.val_path, aug=None)
     else:
-        train_data = LibriSpeechOverlap(args.data.train_path, "train-clean-100", "LibriSpeech")
-        val_data = LibriSpeech(args.data.val_path)
+        train_data = LibriSpeechOverlap(
+            root=args.data.train_path,
+            url="train-clean-100",
+            folder_in_archive="LibriSpeech",
+            aug=aug
+        )
+        val_data = LibriSpeech(data_path=args.data.val_path, aug=None)
 
     train_sampler = BatchSampler(
         train_data,
@@ -70,7 +99,7 @@ def train_model(args: DictConfig):
         val_data,
         mode=args.sample.sampler_type,
         batch_size=args.model_params.bs * args.model_params.gpus,
-        deterministic=True
+        deterministic=True,
     )
 
     train_loader = DataLoader(train_data, batch_sampler=train_sampler, num_workers=12)
@@ -78,18 +107,28 @@ def train_model(args: DictConfig):
     # training
 
     MyModelCheckpoint = ModelCheckpoint(
-        dirpath=os.path.join(args.output.ckpt_root, args.model_name),
+        dirpath=os.path.join(
+            args.output.ckpt_root, f"{args.model_name}_{args.aug.name}"
+        ),
         filename="cpc_{epoch}_{val_avg_acc:.3f}",
         monitor="val_loss",
         mode="min",
-        save_top_k=1
+        save_top_k=1,
     )
 
     MyEarlyStopping = EarlyStopping(
-        monitor="val_loss", mode="min", patience=args.model_params.patience, verbose=True
+        monitor="val_loss",
+        mode="min",
+        patience=args.model_params.patience,
+        verbose=True,
     )
 
-    tb_logger = pl_loggers.TensorBoardLogger(save_dir=os.path.join(args.output.log_root, args.model_name), name='')
+    tb_logger = pl_loggers.TensorBoardLogger(
+        save_dir=os.path.join(
+            args.output.log_root, f"{args.model_name}_{args.aug.name}"
+        ),
+        name="",
+    )
 
     trainer = pl.Trainer(
         max_epochs=args.model_params.max_epochs,
@@ -107,10 +146,11 @@ def train_model(args: DictConfig):
     trainer.fit(pl_model, train_loader, val_loader)
 
     # saving config
-    with open(os.path.join(args.output.log_root, args.model_name, "config.yaml"), "w") as f:
+    with open(
+        os.path.join(args.output.log_root, args.model_name, "config.yaml"), "w"
+    ) as f:
         print("Saving config")
         f.write(OmegaConf.to_yaml(args))
-
 
 
 if __name__ == "__main__":

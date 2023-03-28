@@ -1,0 +1,3 @@
+path: data/voxceleb1ident
+speaker_out_dim: 1251
+name: voxceleb

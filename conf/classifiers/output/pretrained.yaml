@@ -1,2 +1,1 @@
-log_root: logs/classifier/cpc
-ckpt_root: models/classifier/cpc
+extra_path: cpc

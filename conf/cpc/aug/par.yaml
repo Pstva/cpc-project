@@ -1,0 +1,19 @@
+name: ar-0.7-pos|neg
+prob: 0.7
+pitch:
+  min_shift: -200
+  max_shift: 200
+add:
+  noise_dir: data/musan/
+  noise_subset: noise
+  min_snr_db: 0
+  max_snr_db: 15
+reverb:
+  min_room_scale: 0
+  max_room_scale: 100
+groups: 
+  1:  past,future_pos
+  2:  future_neg
+augs:
+  1: pitch,add,reverb
+  2: pitch,add,reverb

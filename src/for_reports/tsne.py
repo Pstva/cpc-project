@@ -52,7 +52,8 @@ def obtain_cpc_features(
 
     if not avg_over_seq:
         for i in tqdm.tqdm(range(len(dataset))):
-            sig = dataset[i].unsqueeze(0)
+            sig, _ = dataset[i]
+            sig = sig.unsqueeze(0)
             speaker_ids.append(dataset.metadata[i, 1])
             emb_size = get_emb(cpc_model, use_emb)
     else:
@@ -61,10 +62,11 @@ def obtain_cpc_features(
             features = []
             ids = np.where(dataset.metadata[:, -2] == seq_id)[0]
             for id in ids:
-                sig = dataset[id].unsqueeze(0)
+                sig, _ = dataset[id]
+                sig = sig.unsqueeze(0)
                 emb_size = get_emb(cpc_model, use_emb)
-            full_features.append(np.mean(np.array(features), axis=0))
-            speaker_ids.append(dataset.metadata[id, 1])
+                full_features.append(np.mean(np.array(features), axis=0))
+                speaker_ids.append(dataset.metadata[id, 1])
 
     return np.stack(full_features).reshape(-1, emb_size), speaker_ids
 
@@ -92,7 +94,8 @@ def obtain_mfcc_features(
     speaker_ids = []
 
     for i in tqdm.tqdm(range(len(dataset))):
-        sig = dataset[i].unsqueeze(0)
+        sig, _ = dataset[i]
+        sig = sig.unsqueeze(0)
         speaker_ids.append(dataset.metadata[i, 1])
         emb = (
             mfcc_transform(sig.to(device))
@@ -122,6 +125,7 @@ def make_tsne_visualization(
             num_speakers=num_speakers,
             use_emb=use_emb,
             device=device,
+            avg_over_seq=avg_over_seq,
         )
     elif method == "mfcc":
         features, speaker_ids = obtain_mfcc_features(
