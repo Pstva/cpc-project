@@ -117,33 +117,33 @@ def split_test_librispeech(
             f.write("\n")
 
 
-if __name__ == "__main__":
-    split_test_librispeech(
-        "../data/test-clean",
-        "test-clean",
-        "LibriSpeech",
-        "../data/for_classification/test_clean_split",
-        train_prop=0.7,
-    )
+# if __name__ == "__main__":
+#     split_test_librispeech(
+#         "../data/test-clean",
+#         "test-clean",
+#         "LibriSpeech",
+#         "../data/for_classification/test_clean_split",
+#         train_prop=0.7,
+#     )
 
 
 # if __name__ == "__main__":
-#     divide_librispeech_to_windows(
-#         "../data/train-clean-100",
-#         "train-clean-100",
-#         "LibriSpeech",
-#         "../data/data_sampled/",
-#     )
-#     divide_librispeech_to_windows(
-#         "../data/dev-clean", "dev-clean", "LibriSpeech", "../data/data_sampled/"
-#     )
-#     divide_librispeech_to_windows(
-#         "../data/test-clean", "test-clean", "LibriSpeech", "../data/data_sampled/"
-#     )
+# divide_librispeech_to_windows(
+#     "../data/train-clean-100",
+#     "train-clean-100",
+#     "LibriSpeech",
+#     "../data/data_sampled/",
+# )
+# divide_librispeech_to_windows(
+#     "../data/dev-clean", "dev-clean", "LibriSpeech", "../data/data_sampled/"
+# )
+# divide_librispeech_to_windows(
+#     "../data/test-clean", "test-clean", "LibriSpeech", "../data/data_sampled/"
+# )
 
-#     divide_librispeech_to_windows(
-#         "../data/dev-other", "dev-other", "LibriSpeech", "../data/data_sampled/"
-#     )
-#     divide_librispeech_to_windows(
-#         "../data/test-other", "test-other", "LibriSpeech", "../data/data_sampled/"
-#     )
+# divide_librispeech_to_windows(
+#     "../data/dev-other", "dev-other", "LibriSpeech", "../data/data_sampled/"
+# )
+# divide_librispeech_to_windows(
+#     "../data/test-other", "test-other", "LibriSpeech", "../data/data_sampled/"
+# )

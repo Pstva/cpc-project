@@ -1,4 +1,4 @@
-name: ar-0.7-past|fut
+name: ar-0.7-all
 prob: 0.7
 add:
   noise_dir: data/musan/

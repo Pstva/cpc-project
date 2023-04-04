@@ -5,7 +5,6 @@ src/cpc/__pycache__/
 __pycache__/
 /libri-light/
 models/
-logs/
 run_class.py
 todo.md
 multirun/
@@ -13,3 +12,6 @@ outputs/
 Dockerfile2
 hydra_experiments.md
 notebooks/t.ipynb
+/logs/par_old/
+/logs/classifier_logs/
+/logs/logs.ipynb

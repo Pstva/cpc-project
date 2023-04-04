@@ -10,7 +10,6 @@ from .cpc_facebook import load_cpc_features
 from .lm_baselines import LM_encoder
 
 
-
 class MFCC_Encoder(nn.Module):
     def __init__(self, n_mfcc: int = 256, sr: int = 16000, avg_over_time: bool = True):
         """
@@ -120,6 +119,23 @@ class LinearClassifier(nn.Module):
         return self.model(x)
 
 
+# class PoolClassifier(nn.Module):
+#     def __init__(self, in_dim: int, out_dim: int) -> None:
+#         super().__init__()
+#         # [B, N, emb_dim]
+#         self.model = nn.Sequential(
+#             nn.MaxPool2d((3, 3)),
+#             nn.Linear(in_dim // 3, 4096),
+#             nn.AdaptiveAvgPool2d((1, 4096)),
+#             nn.Linear(4096, 1024),
+#             nn.Linear(1024, out_dim)
+#         )
+
+#     def forward(self, x):
+#         y = self.model(x)
+#         return y
+
+
 class ClassifierModel(pl.LightningModule):
     def __init__(
         self,
@@ -156,9 +172,8 @@ class ClassifierModel(pl.LightningModule):
         :param normalize_cpc: whether to perform L2-normalization to vectors (only to CPC vectors)
         """
         self.save_hyperparameters()
-        avg_over_time = (True if avg_mode == "avg" else False)
+        avg_over_time = True if avg_mode == "avg" else False
         if feature_mode == "mfcc":
-            
             self.encoder = MFCC_Encoder(avg_over_time=avg_over_time)
         elif feature_mode == "cpc-random":
             cpc_model = CPC_base_model(encoder=encoder, rnn=rnn, decoder=decoder).model
@@ -208,6 +223,7 @@ class ClassifierModel(pl.LightningModule):
         self.avg_mode = avg_mode
 
         self.classifier = LinearClassifier(in_dim, out_dim, classifier_layers_num)
+        # self.classifier = PoolClassifier(in_dim, out_dim)
         self.task = task
         self.class_lr = class_lr
         self.emb_mode = emb_mode
@@ -231,9 +247,11 @@ class ClassifierModel(pl.LightningModule):
                 # one embedding for the whole sequence
                 x, y = batch
                 res = self(x)
+                res = res.view(res.shape[0], res.shape[-1])
                 label_preds = torch.argmax(res, dim=1)
                 loss_f = nn.CrossEntropyLoss()
                 loss = loss_f(res, y)
+
                 return {
                     "loss": loss,
                     "TP": torch.sum(label_preds == y),
@@ -260,7 +278,7 @@ class ClassifierModel(pl.LightningModule):
                 }
             else:
                 x, y = batch
-                preds = self(x) #[B, N, out_dim]
+                preds = self(x)  # [B, N, out_dim]
                 y_flatten = (
                     y.reshape(x.shape[0], 1)
                     .expand(preds.shape[0], preds.shape[1])
@@ -269,7 +287,7 @@ class ClassifierModel(pl.LightningModule):
 
                 loss = loss_f(preds.view(-1, self.out_dim), y_flatten)
 
-                window_preds = torch.argmax(preds, dim=-1) #[B, N]
+                window_preds = torch.argmax(preds, dim=-1)  # [B, N]
 
                 def bincount2d(arr, bins=None):
                     if bins is None:
@@ -278,7 +296,7 @@ class ClassifierModel(pl.LightningModule):
                     indexing = (np.ones_like(arr).T * np.arange(len(arr))).T
                     np.add.at(count, (indexing, arr), 1)
                     return count
-                
+
                 seq_preds = np.argmax(bincount2d(window_preds.cpu().numpy()), axis=-1)
                 return {
                     "loss": loss,

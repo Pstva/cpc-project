@@ -12,3 +12,5 @@ tensorboard
 # for libri-light
 Cython
 progressbar
+
+black

@@ -1,0 +1,13 @@
+{
+  "path_data": "../data/test-other",
+  "path_item_file": "../libri-light/eval/ABX_src/ABX_data/test-other.item",
+  "path_checkpoint": "../data/libri-light-data/cpc_600h.ckpt",
+  "file_extension": ".flac",
+  "feature_size": 0.01,
+  "cuda": false,
+  "mode": "all",
+  "distance_mode": "cosine",
+  "max_size_group": 10,
+  "max_x_across": 5,
+  "out": "../logs/abx-libri-light/cpc-facebook/test-other"
+}

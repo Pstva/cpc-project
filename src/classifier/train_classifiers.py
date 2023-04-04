@@ -23,7 +23,7 @@ available_modes = {
     "hubert",
 }
 available_tasks = {"speaker", "phone"}
-available_avg_modes = {"not_avg": 0, "avg": 1, "avg_pred": 2} # only for speaker task
+available_avg_modes = {"not_avg": 0, "avg": 1, "avg_pred": 2}  # only for speaker task
 
 
 @hydra.main(
@@ -81,9 +81,15 @@ def train_model(args: DictConfig):
 
     elif args.data.name == "voxceleb":
         out_dim = args.data.speaker_out_dim
-        train_data = VoxCelebDataset(data_path=args.data.path, subset="train")
-        val_data = VoxCelebDataset(data_path=args.data.path, subset="dev")
-        test_data = VoxCelebDataset(data_path=args.data.path, subset="test")
+        train_data = VoxCelebDataset(
+            data_path=args.data.path, subset="train", speaker_num=out_dim
+        )
+        val_data = VoxCelebDataset(
+            data_path=args.data.path, subset="dev", speaker_num=out_dim
+        )
+        test_data = VoxCelebDataset(
+            data_path=args.data.path, subset="test", speaker_num=out_dim
+        )
 
     in_dim = args.train_params.in_dim
     if (
@@ -118,10 +124,12 @@ def train_model(args: DictConfig):
 
     # defining the dataloaders
     train_loader = DataLoader(
-        train_data, batch_size=args.train_params.bs, num_workers=12
+        train_data,
+        batch_size=args.train_params.bs,
+        num_workers=12,
+        shuffle=(True if args.data.name == "voxceleb" else False),
     )
     val_loader = DataLoader(val_data, batch_size=args.train_params.bs, num_workers=12)
-
 
     # training
     if args.cpc_ckpt.model_name:

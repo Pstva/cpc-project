@@ -1,0 +1,13 @@
+feature_mode: cpc-pretrained
+task: speaker
+in_dim: 256
+out_dim: 251
+class_lr: 0.0002
+cpc_ckpt_path: models/cpc/mixed_k12_pos-1/cpc_base_epoch=18_val_avg_acc=0.918.ckpt
+classifier_layers_num: 2
+emb_mode: c
+avg_mode: avg
+normalize_cpc: true
+encoder: ResnetEncoder
+rnn: GRU
+decoder: Linear

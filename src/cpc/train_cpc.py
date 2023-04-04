@@ -58,35 +58,46 @@ def train_model(args: DictConfig):
         aug = None
     else:
         aug = {}
-        for i, group_augs in args.aug.groups.items(): #ex: {1: "past, future_pos"}
-
+        for i, group_augs in args.aug.groups.items():  # ex: {1: "past, future_pos"}
             assert len(group_augs) > 0, f"Zero value for aug group {i}"
             group_augs_splitted = group_augs.split(",")
             for a in group_augs_splitted:
-                assert a in ["past", "future_pos", "future_neg"], f"aug group {i}: unknown seq part {a}"
-            
-            if len(args.aug.augs[i]) == 0:
-                aug[group_augs_splitted] = None
+                assert a in [
+                    "past",
+                    "future_pos",
+                    "future_neg",
+                ], f"aug group {i}: unknown seq part {a}"
+
+            if len(tuple(args.aug.augs[i])) == 0:
+                aug[tuple(group_augs_splitted)] = None
             else:
-                aug_funcs = args.aug.augs[i].split(",") #ex: {1: "pitch,add,reverb"}
+                aug_funcs = args.aug.augs[i].split(",")  # ex: {1: "pitch,add,reverb"}
                 for a in aug_funcs:
-                    assert a in available_augmentations, f"aug func {a}: unknown  augmentation, can be one of {available_augmentations}"
+                    assert (
+                        a in available_augmentations
+                    ), f"aug func {a}: unknown  augmentation, can be one of {available_augmentations}"
 
-                augs_kwargs = {a: args.aug[a] for a in aug_funcs} #ex: {"pitch": {"min_shift": 0, "max_shift": 1}}
+                augs_kwargs = {
+                    a: args.aug[a] for a in aug_funcs
+                }  # ex: {"pitch": {"min_shift": 0, "max_shift": 1}}
 
-                aug[tuple(group_augs_splitted)] = AudioAug(augs=augs_kwargs, prob=args.aug.prob, sample_rate=16000, x_size=20480)
+                aug[tuple(group_augs_splitted)] = AudioAug(
+                    augs=augs_kwargs,
+                    prob=args.aug.prob,
+                    sample_rate=16000,
+                    x_size=20480,
+                )
 
     # defining the data and dataloaders
     if args.data.data_mode == "non-overlap":
-        train_data = LibriSpeech(
-            data_path=args.data.train_path, aug=aug)
+        train_data = LibriSpeech(data_path=args.data.train_path, aug=aug)
         val_data = LibriSpeech(args.data.val_path, aug=None)
     else:
         train_data = LibriSpeechOverlap(
             root=args.data.train_path,
             url="train-clean-100",
             folder_in_archive="LibriSpeech",
-            aug=aug
+            aug=aug,
         )
         val_data = LibriSpeech(data_path=args.data.val_path, aug=None)
 

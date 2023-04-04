@@ -1,0 +1,13 @@
+feature_mode: cpc-fully
+task: speaker
+in_dim: 256
+out_dim: 40
+class_lr: 0.0002
+cpc_ckpt_path: ''
+classifier_layers_num: 2
+emb_mode: c_last
+avg_over_time: false
+normalize_cpc: true
+encoder: ResnetEncoder
+rnn: GRU
+decoder: Linear

@@ -1,0 +1,36 @@
+data:
+  train_path: data/data_sampled/test-clean
+  train_split_path: data/for_classification/test_clean_split/train_split.txt
+  test_split_path: data/for_classification/test_clean_split/test_split.txt
+  aligned_phones: null
+  speaker_out_dim: 40
+  phone_out_dim: null
+cpc:
+  encoder: ResnetEncoder
+  rnn: GRU
+  decoder: Linear
+features:
+  features_mode: cpc-facebook
+  model_ckpt: data/libri-light-data/cpc_600h.ckpt
+task:
+  task: speaker
+  avg_over_time: 0
+classifier:
+  layers: 1
+emb_mode:
+  mode: c
+output:
+  log_root: logs/classifier/baseline_test
+  ckpt_root: models/classifier/baseline_test
+cpc_ckpt:
+  model_name: ''
+  model_ckpt: ''
+train_params:
+  max_epochs: 200
+  patience: 10
+  gpus: 1
+  seed: 42
+  bs: 64
+  normalize_cpc: 1
+  class_model_lr: 0.0002
+  in_dim: 256

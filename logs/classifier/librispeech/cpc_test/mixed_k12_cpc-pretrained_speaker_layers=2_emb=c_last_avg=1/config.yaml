@@ -1,0 +1,35 @@
+data:
+  train_path: data/data_sampled/test-clean
+  train_split_path: data/for_classification/test_clean_split/train_split.txt
+  test_split_path: data/for_classification/test_clean_split/test_split.txt
+  aligned_phones: null
+  speaker_out_dim: 40
+  phone_out_dim: null
+cpc:
+  encoder: ResnetEncoder
+  rnn: GRU
+  decoder: Linear
+features:
+  features_mode: cpc-pretrained
+task:
+  task: speaker
+  avg_over_time: 1
+classifier:
+  layers: 2
+emb_mode:
+  mode: c_last
+output:
+  log_root: logs/classifier/cpc_test
+  ckpt_root: models/classifier/cpc_test
+cpc_ckpt:
+  model_name: mixed_k12
+  model_ckpt: models/cpc/mixed_k12_pos-1/cpc_base_epoch=18_val_avg_acc=0.918.ckpt
+train_params:
+  max_epochs: 200
+  patience: 10
+  gpus: 1
+  seed: 42
+  bs: 64
+  normalize_cpc: 1
+  class_model_lr: 0.0002
+  in_dim: 256

@@ -1,0 +1,9 @@
+K: 12
+context_dim: 256
+decoder: Linear
+emb_dim: 512
+encoder: ResnetEncoder
+neg_samples_mode: exclude-current
+negative_examples_per_positive: 128
+positive_examples_per_batch: -1
+rnn: GRU

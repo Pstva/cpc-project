@@ -1,0 +1,13 @@
+feature_mode: cpc-facebook
+task: speaker
+in_dim: 256
+out_dim: 1251
+class_lr: 0.0002
+cpc_ckpt_path: data/libri-light-data/cpc_600h.ckpt
+classifier_layers_num: 5
+emb_mode: c
+avg_over_time: true
+normalize_cpc: true
+encoder: ResnetEncoder
+rnn: GRU
+decoder: Linear

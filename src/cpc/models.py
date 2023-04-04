@@ -357,7 +357,11 @@ class CPC_base_model(pl.LightningModule):
         self.optimizer = optimizer
 
     def forward(
-        self, x_past: torch.tensor, x_future_pos:  torch.tensor, x_future_neg: torch.tensor, deterministic=False
+        self,
+        x_past: torch.tensor,
+        x_future_pos: torch.tensor,
+        x_future_neg: torch.tensor,
+        deterministic=False,
     ) -> Tuple[list[torch.tensor], list[torch.tensor]]:
         """
         :param x: torch.tensor of shape [B, C, N]
@@ -431,7 +435,9 @@ class CPC_base_model(pl.LightningModule):
         :return: dict with loss and accuracies for the current batch
         """
         x_past, x_future_pos, x_future_neg = batch
-        losses, accs = self(x_past, x_future_pos, x_future_neg, deterministic=deterministic)
+        losses, accs = self(
+            x_past, x_future_pos, x_future_neg, deterministic=deterministic
+        )
         loss = torch.stack(losses).mean()
         all_accs = torch.stack(accs)
         avg_acc = torch.stack(accs).mean()

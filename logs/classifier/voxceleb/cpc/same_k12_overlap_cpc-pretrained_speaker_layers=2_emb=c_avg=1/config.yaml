@@ -1,0 +1,33 @@
+data:
+  path: data/voxceleb1ident
+  speaker_out_dim: 50
+  name: voxceleb
+cpc:
+  encoder: ResnetEncoder
+  rnn: GRU
+  decoder: Linear
+features:
+  features_mode: cpc-pretrained
+task:
+  task: speaker
+  avg_mode: avg
+classifier:
+  layers: 2
+emb_mode:
+  mode: c
+output:
+  extra_path: cpc
+cpc_ckpt:
+  model_name: same_k12_overlap
+  model_ckpt: models/cpc/same_k12_overlap/cpc_epoch=53_val_avg_acc=0.919.ckpt
+log_root: logs/classifier/
+ckpt_root: models/classifier/
+train_params:
+  max_epochs: 200
+  patience: 10
+  gpus: 1
+  seed: 42
+  bs: 64
+  normalize_cpc: 1
+  class_model_lr: 0.0001
+  in_dim: 256

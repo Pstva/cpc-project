@@ -1,0 +1,37 @@
+data:
+  train_path: data/data_sampled/train-clean-100
+  train_split_path: data/for_classification/train_clean_split/train_split.txt
+  test_split_path: data/for_classification/train_clean_split/test_split.txt
+  aligned_phones: data/converted_aligned_phones/converted_aligned_phones.txt
+  speaker_out_dim: 251
+  phone_out_dim: 41
+  name: librispeech
+cpc:
+  encoder: ResnetEncoder
+  rnn: GRU
+  decoder: Linear
+features:
+  features_mode: cpc-pretrained
+task:
+  task: phone
+  avg_mode: not_avg
+classifier:
+  layers: 1
+emb_mode:
+  mode: z
+output:
+  extra_path: cpc
+cpc_ckpt:
+  model_name: mixed_k12_overlap
+  model_ckpt: models/cpc/mixed_k12_overlap/cpc_epoch=33_val_avg_acc=0.899.ckpt
+log_root: logs/classifier/
+ckpt_root: models/classifier/
+train_params:
+  max_epochs: 200
+  patience: 10
+  gpus: 1
+  seed: 42
+  bs: 64
+  normalize_cpc: 1
+  class_model_lr: 0.0002
+  in_dim: 256

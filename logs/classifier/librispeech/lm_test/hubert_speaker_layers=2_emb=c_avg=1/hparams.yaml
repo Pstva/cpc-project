@@ -1,0 +1,13 @@
+feature_mode: hubert
+task: speaker
+in_dim: 768
+out_dim: 40
+class_lr: 0.0002
+cpc_ckpt_path: ''
+classifier_layers_num: 2
+emb_mode: c
+avg_over_time: true
+normalize_cpc: true
+encoder: ResnetEncoder
+rnn: GRU
+decoder: Linear

@@ -1,0 +1,13 @@
+feature_mode: cpc-pretrained
+task: phone
+in_dim: 512
+out_dim: 41
+class_lr: 0.0002
+cpc_ckpt_path: models/cpc/mixed_k12_pos-1/cpc_base_epoch=18_val_avg_acc=0.918.ckpt
+classifier_layers_num: 1
+emb_mode: z
+avg_mode: not_avg
+normalize_cpc: true
+encoder: ResnetEncoder
+rnn: GRU
+decoder: Linear
