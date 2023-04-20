@@ -1,0 +1,2 @@
+model_name: mixed_k12_overlap
+model_ckpt: models/cpc/mixed_k12_overlap/cpc_epoch=33_val_avg_acc=0.899.ckpt

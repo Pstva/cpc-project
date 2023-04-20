@@ -273,7 +273,7 @@ class CPC(nn.Module):
                 input_size=emb_dim, hidden_size=context_dim, batch_first=True
             )
         else:
-            raise ValueError(f"Unknown RNN, can be one [GRU]")
+            raise ValueError(f"Unknown RNN, can be one of [GRU]")
         self.decoder = decoders[decoder](k=K, in_dim=context_dim, out_dim=emb_dim)
 
         self.K = K

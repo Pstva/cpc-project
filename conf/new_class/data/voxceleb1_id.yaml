@@ -1,0 +1,6 @@
+root_path: data/voxceleb1ident
+max_size_seq: 10 #sec
+sample_rate: 16000
+out_dim: 1251
+name: voxceleb
+meta_url: https://www.robots.ox.ac.uk/~vgg/data/voxceleb/meta/iden_split.txt

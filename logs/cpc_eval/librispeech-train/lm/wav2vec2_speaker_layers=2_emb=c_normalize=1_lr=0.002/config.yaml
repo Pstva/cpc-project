@@ -1,0 +1,39 @@
+data:
+  root_path: data/train-clean-100/
+  train_split_path: data/for_classification/train_clean_split/train_split.txt
+  test_split_path: data/for_classification/train_clean_split/test_split.txt
+  aligned_phones_path: data/converted_aligned_phones/converted_aligned_phones.txt
+  speaker_out_dim: 251
+  phone_out_dim: 41
+  name: librispeech-train
+  max_size_seq: 10
+  url: train-clean-100
+  sample_rate: 16000
+cpc:
+  encoder: ResnetEncoder
+  rnn: GRU
+  decoder: Linear
+features:
+  features_mode: wav2vec2
+task:
+  task: speaker
+classifier:
+  layers: 2
+emb_mode:
+  mode: c
+output:
+  extra_path: lm
+cpc_ckpt:
+  model_name: ''
+  model_ckpt: ''
+log_root: logs/cpc_eval/
+ckpt_root: models/cpc_eval/
+train_params:
+  max_epochs: 200
+  patience: 10
+  gpus: 1
+  seed: 42
+  bs: 64
+  normalize_cpc: 1
+  class_model_lr: 0.002
+  in_dim: 256

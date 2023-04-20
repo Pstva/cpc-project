@@ -63,7 +63,7 @@ def augment_sequence(
 
 class LibriSpeech(Dataset):
     def __init__(
-        self, data_path: Union[str, Path], aug=dict[tuple[str], callable]
+        self, data_path: Union[str, Path], aug: dict[tuple[str], callable] = None
     ) -> None:
         """
         :param data_path: path to the folder with wav files

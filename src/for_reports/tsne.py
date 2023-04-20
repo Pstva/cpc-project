@@ -8,6 +8,21 @@ from torchaudio.transforms import MFCC
 import matplotlib.pyplot as plt
 
 
+def cpc_features(extractor, data, data_name = 'libri',device='cpu'):
+    X = []
+    ys = []
+
+    for d in tqdm.tqdm(data):
+        if data_name == 'libri':
+            sig, _, _, y, _, _ = d
+        elif data_name == 'voxceleb':
+            sig, _, y, *_ = d
+        with torch.no_grad():
+            x = extractor(sig.to(torch.device(device))[:, :160000].unsqueeze(0)).mean(dim=1) #[1, N, 256], [1, 256]
+        X.append(x)
+        ys.append(y)
+    return X, ys
+
 def obtain_cpc_features(
     cpc_model: nn.Module,
     dataset: LibriSpeech,
@@ -52,7 +67,7 @@ def obtain_cpc_features(
 
     if not avg_over_seq:
         for i in tqdm.tqdm(range(len(dataset))):
-            sig, _ = dataset[i]
+            sig, *_ = dataset[i]
             sig = sig.unsqueeze(0)
             speaker_ids.append(dataset.metadata[i, 1])
             emb_size = get_emb(cpc_model, use_emb)
@@ -62,7 +77,7 @@ def obtain_cpc_features(
             features = []
             ids = np.where(dataset.metadata[:, -2] == seq_id)[0]
             for id in ids:
-                sig, _ = dataset[id]
+                sig, *_ = dataset[id]
                 sig = sig.unsqueeze(0)
                 emb_size = get_emb(cpc_model, use_emb)
                 full_features.append(np.mean(np.array(features), axis=0))
@@ -94,7 +109,7 @@ def obtain_mfcc_features(
     speaker_ids = []
 
     for i in tqdm.tqdm(range(len(dataset))):
-        sig, _ = dataset[i]
+        sig, *_ = dataset[i]
         sig = sig.unsqueeze(0)
         speaker_ids.append(dataset.metadata[i, 1])
         emb = (
@@ -151,6 +166,21 @@ def tsne_features(
         num_speakers=num_speakers,
         avg_over_seq=avg_over_seq,
         use_emb=use_emb,
+        device=device,
+    )
+    features_embedded = TSNE(
+        n_components=2, learning_rate="auto", early_exaggeration=20, init="pca"
+    ).fit_transform(features)
+    return features_embedded[:, 0], features_embedded[:, 1], speaker_ids
+
+
+def mfcc_features(
+    data, num_speakers=10, avg_over_seq=False, use_emb="c_mean", device="cuda"
+):
+    features, speaker_ids = obtain_mfcc_features(
+        data,
+        num_speakers=num_speakers,
+        avg_over_seq=avg_over_seq,
         device=device,
     )
     features_embedded = TSNE(

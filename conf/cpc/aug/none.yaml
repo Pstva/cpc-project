@@ -1,3 +1,6 @@
-groups: ""
-augs: ""
-name: ""
+name: none
+prob: ""
+groups: 
+  1: past,future_pos,future_neg
+augs:
+  1: ""

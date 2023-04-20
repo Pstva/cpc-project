@@ -1,0 +1,3 @@
+encoder: ResnetEncoder
+rnn: GRU
+decoder: Linear

@@ -9,8 +9,11 @@ ipykernel
 jupyter
 tensorboard
 
+# for audioset
+yt-dlp==2023.3.4
+soundfile==0.12.1
+
 # for libri-light
 Cython
 progressbar
-
 black
