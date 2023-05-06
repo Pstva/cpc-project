@@ -1,5 +1,5 @@
 root_path: data/speech_commands_v0.01
-max_size_seq: 10 #sec
+max_size_seq: 1 #sec
 sample_rate: 16000
 out_dim: 30
 name: speechcommands1

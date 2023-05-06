@@ -1,6 +1,0 @@
-root_path: data/samromur_children_21.09
-metadata_path: data/samromur_children_21.09/metadata.tsv
-max_size_seq: 10 #sec
-sample_rate: 16000
-out_dim: 4
-name: samromur

@@ -1,0 +1,12 @@
+feature_mode: cpc-pretrained
+in_dim: 512
+out_dim: 60
+class_lr: 0.002
+cpc_ckpt_path: models/cpc/same_k12_big_resnet_deep4_lstm_ar-0.7-past|fut/cpc_epoch=11_val_avg_acc=0.945.ckpt
+classifier_layers_num: 1
+emb_mode: z
+normalize_cpc: false
+encoder: ResnetEncoder
+rnn: GRU
+decoder: Linear
+class_unit_length: 20480

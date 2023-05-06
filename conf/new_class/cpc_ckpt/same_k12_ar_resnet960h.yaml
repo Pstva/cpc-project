@@ -1,0 +1,2 @@
+model_name: same_k12_ar_resnet960h
+model_ckpt: models/cpc/same_k12_ar_960h_ar-0.7-past|fut/cpc_epoch=4_val_avg_acc=0.868.ckpt

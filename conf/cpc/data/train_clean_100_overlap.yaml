@@ -2,3 +2,4 @@ dataset: LibriSpeech
 train_path: data/train-clean-100
 val_path: data/data_sampled/dev-clean
 data_mode: random-overlap
+url: train-clean-100

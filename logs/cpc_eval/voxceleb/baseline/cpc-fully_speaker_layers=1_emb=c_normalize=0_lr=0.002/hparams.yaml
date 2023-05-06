@@ -1,0 +1,12 @@
+feature_mode: cpc-fully
+in_dim: 256
+out_dim: 1251
+class_lr: 0.002
+cpc_ckpt_path: ''
+classifier_layers_num: 1
+emb_mode: c
+normalize_cpc: false
+encoder: ResnetEncoder
+rnn: GRU
+decoder: Linear
+class_unit_length: 20480

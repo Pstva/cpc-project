@@ -1,0 +1,4 @@
+model_name: same_k12_ar_big_resnet_deep4
+model_ckpt: models/cpc/same_k12_big_resnet_deep4_lstm_ar-0.7-past|fut/cpc_epoch=11_val_avg_acc=0.945.ckpt
+
+

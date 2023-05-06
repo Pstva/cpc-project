@@ -1,0 +1,4 @@
+encoder: ResnetEncoder
+rnn: GRU
+decoder: Linear
+encoder_extra_conv_n: 4

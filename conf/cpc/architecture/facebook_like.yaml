@@ -1,0 +1,4 @@
+encoder: BigResnetEncoder
+rnn: LSTM
+decoder: Transformer
+encoder_extra_conv_n: 1

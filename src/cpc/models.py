@@ -3,7 +3,7 @@ from torch import nn
 import pytorch_lightning as pl
 from .loss import info_nce_loss, sample_positive_negative_ind
 from typing import Tuple
-from math import ceil, floor
+from math import ceil, floor, log
 import torch.nn.functional as F
 
 
@@ -24,7 +24,9 @@ class CPCEncoder(nn.Module):
     there is a feature vector for every 10ms of speech.
     """
 
-    def __init__(self, hidden_dim: int = 512):
+    def __init__(self, 
+                 hidden_dim: int = 512,
+                 extra_conv_n: int = None):
         """
         :param hidden_dim: the dimensionality of the output embeddings
         """
@@ -55,12 +57,19 @@ class ResnetBlock(nn.Module):
     resnet block for Encoder
     """
 
-    def __init__(self, c_in: int, c_out: int, kernel_size: int, stride: int):
+    def __init__(self, 
+                 c_in: int, 
+                 c_out: int, 
+                 kernel_size: int, 
+                 stride: int,
+                 extra_conv_n: int=1
+                 ):
         """
         :param c_in: input channels
         :param c_out: output channels
         :param kernel_size: kernel size of the convolution
         :param stride: stride of the convolution
+        :param extra_conv_n: number of convolutional layers added after basic conv layer that downsample signal
         Padding is also added for reducing the signal dimensionality only by stride. Padding is calculated as follows:
         padding = (stride * (output_dim - 1) - input_dim + filter_size)/2
         We want: output_dim = input_dim // stride, so: padding = (filter_size - stride) / 2
@@ -70,7 +79,7 @@ class ResnetBlock(nn.Module):
             (kernel_size - stride) / 2
         )
         # skip connection (downsample input) if needed
-        if stride != 1 and c_in != c_out:
+        if stride != 1 or c_in != c_out:
             self.downsample = nn.Sequential(
                 nn.ConstantPad1d((pad_left, pad_right), 0),
                 nn.Conv1d(
@@ -89,7 +98,7 @@ class ResnetBlock(nn.Module):
         pad_left, pad_right = ceil((kernel_size - stride) / 2), floor(
             (kernel_size - stride) / 2
         )
-        self.block = nn.Sequential(
+        block = [
             # тут такой паддинг из-за четных сверток
             nn.ConstantPad1d((pad_left, pad_right), 0),
             nn.Conv1d(
@@ -97,18 +106,14 @@ class ResnetBlock(nn.Module):
                 out_channels=c_out,
                 kernel_size=kernel_size,
                 stride=stride,
-            ),
+            ),  
             nn.BatchNorm1d(c_out),
-            nn.ReLU(),
-            nn.Conv1d(
-                in_channels=c_out,
-                out_channels=c_out,
-                kernel_size=3,
-                padding=1,
-                stride=1,
-            ),
-            nn.BatchNorm1d(c_out),
-        )
+            nn.ReLU()
+        ]
+        for _ in range(extra_conv_n):
+            block.extend(make_conv1d_layer(c_in=c_out, c_out=c_out, kernel_size=3, stride=1, padding=1))
+
+        self.block = nn.Sequential(*block[:-1]) # delete last nn.ReLU, as it will be added in forward
 
     def forward(self, x: torch.tensor) -> torch.tensor:
         """
@@ -136,17 +141,21 @@ class CPCResnetEncoder(nn.Module):
     there is a feature vector for every 10ms of speech.
     """
 
-    def __init__(self, hidden_dim: int = 512):
+    def __init__(self, 
+                 hidden_dim: int = 512,
+                 extra_conv_n: int = 1):
         """
         :param hidden_dim: the dimensionality of the output embeddings
+        :param extra_conv_n: extra convolutional layers added inside each residual block 
+            (added after the main conv.layer that downsamples audio)
         """
         super().__init__()
         self.model = nn.Sequential(
-            ResnetBlock(1, hidden_dim // 16, 10, 5),
-            ResnetBlock(hidden_dim // 16, hidden_dim // 8, 8, 4),
-            ResnetBlock(hidden_dim // 8, hidden_dim // 4, 4, 2),
-            ResnetBlock(hidden_dim // 4, hidden_dim // 2, 4, 2),
-            ResnetBlock(hidden_dim // 2, hidden_dim, 4, 2),
+            ResnetBlock(1, hidden_dim // 16, 10, 5, extra_conv_n),
+            ResnetBlock(hidden_dim // 16, hidden_dim // 8, 8, 4, extra_conv_n),
+            ResnetBlock(hidden_dim // 8, hidden_dim // 4, 4, 2, extra_conv_n),
+            ResnetBlock(hidden_dim // 4, hidden_dim // 2, 4, 2, extra_conv_n),
+            ResnetBlock(hidden_dim // 2, hidden_dim, 4, 2, extra_conv_n)
         )
 
     def forward(self, x: torch.tensor) -> torch.tensor:
@@ -171,17 +180,21 @@ class CPCResnetEncoderBig(nn.Module):
     there is a feature vector for every 10ms of speech.
     """
 
-    def __init__(self, hidden_dim: int = 512):
+    def __init__(self, 
+                 hidden_dim: int = 512,
+                 extra_conv_n: int = 1):
         """
         :param hidden_dim: the dimensionality of the output embeddings
+        :param extra_conv_n: extra convolutional layers added inside each residual block 
+            (added after the main conv.layer that downsamples audio)
         """
         super().__init__()
         self.model = nn.Sequential(
-            ResnetBlock(1, hidden_dim, 10, 5),
-            ResnetBlock(hidden_dim, hidden_dim, 8, 4),
-            ResnetBlock(hidden_dim, hidden_dim, 4, 2),
-            ResnetBlock(hidden_dim, hidden_dim, 4, 2),
-            ResnetBlock(hidden_dim, hidden_dim, 4, 2),
+            ResnetBlock(1, hidden_dim, 10, 5, extra_conv_n),
+            ResnetBlock(hidden_dim, hidden_dim, 8, 4, extra_conv_n),
+            ResnetBlock(hidden_dim, hidden_dim, 4, 2, extra_conv_n),
+            ResnetBlock(hidden_dim, hidden_dim, 4, 2, extra_conv_n),
+            ResnetBlock(hidden_dim, hidden_dim, 4, 2, extra_conv_n),
         )
 
     def forward(self, x: torch.tensor) -> torch.tensor:
@@ -202,7 +215,11 @@ class CPCDecoder(nn.Module):
     Decoder for predicting signal embeddings from the future on the base of the context embeddings from RNN
     """
 
-    def __init__(self, k: int = 12, in_dim: int = 256, out_dim: int = 512):
+    def __init__(self, 
+                 k: int = 12, 
+                 in_dim: int = 256, 
+                 out_dim: int = 512,
+                 seq_len: int = 116):
         """
         :param k: number of timestamps in the future to predict given the context c
         :param in_dim: input dimension (dimensionality of context embedding after RNN model)
@@ -232,6 +249,74 @@ class CPCDecoder(nn.Module):
             z_predictions.append(z_pred)
         return torch.stack(z_predictions, dim=2)
 
+#### transformer
+
+class PositionEmbedding(nn.Module):
+    def __init__(self, seq_len, dmodel, dropout=0.1):
+        """
+        :param seq_len: sequence length
+        :param dmodel: dimensionality of the model 
+        :param dropout: probability of dropout
+        
+        """
+        super().__init__()
+        pos = torch.arange(0., seq_len).unsqueeze(1).repeat(1, dmodel)
+        dim = torch.arange(0., dmodel).unsqueeze(0).repeat(seq_len, 1)
+        div = torch.exp(- log(10000) * (2*(dim//2)/dmodel))
+        pos *= div
+        pos[:, 0::2] = torch.sin(pos[:, 0::2])
+        pos[:, 1::2] = torch.cos(pos[:, 1::2])
+        self.register_buffer('pe', pos.unsqueeze(0))
+        self.dropout = nn.Dropout(p=dropout)
+
+    def forward(self, x):
+        x += self.pe[:, :x.size(1), :]
+        return self.dropout(x)
+
+
+class TransformerPredictor(nn.Module):
+    def __init__(self, 
+                 k: int, 
+                 in_dim: int, 
+                 out_dim: int, 
+                 seq_len: int = 116) -> None:
+        """
+        :param k: number of timestamps in the future to predict given the context c
+        :param in_dim: input dimension (dimensionality of context embedding after RNN model)
+        :param out_dim: output dimension (dimensionality of signal embedding after Encoder)
+        :param seq_len: length of the sequence
+        """
+        super().__init__()
+        # self.Wk = nn.ModuleList([nn.Linear(in_dim, out_dim) for _ in range(k)])
+        # in_dim == out_dim
+        self.transformer_layers = nn.ModuleList([nn.TransformerEncoderLayer(d_model=out_dim, nhead=8, batch_first=True) for _ in range(k)])
+        self.make_position_embedding = PositionEmbedding(seq_len=seq_len, dmodel=out_dim)
+        self.k = k
+        
+    def forward(self, x):
+        """
+        :param x: context embedding from RNN, torch.tensor of shape [B, N, X_in]
+        where
+            B - batch size
+            N - the number of audio windows
+            X_in - the dimensionality of context embedding
+        :return: predicted torch.tensor of shape [B, N, k, X_out]
+        where
+            B - batch size
+            N - the number of signals
+            k - the number of timestamps predicted
+            X_out - the dimensionality of signal embedding
+        """
+        x = self.make_position_embedding(x)
+        z_predictions = []
+        for i in range(self.k):
+            z_pred = self.transformer_layers[i](x) # [B, N, out_dim] -> [B, N, out_dim]
+            # z_pred = self.Wk[i](z_pred) # just in case if encoder_dim != rnn dim, we need to make prediction of the same size as the encoder
+            z_predictions.append(z_pred)
+        return torch.stack(z_predictions, dim=2)
+
+
+### CPC
 
 class CPC(nn.Module):
     """
@@ -243,9 +328,10 @@ class CPC(nn.Module):
         emb_dim: int = 512,
         context_dim: int = 256,
         K: int = 12,
-        encoder="ResnetEncoder",
-        rnn="GRU",
-        decoder="Linear",
+        encoder: str = "ResnetEncoder",
+        rnn: str = "GRU",
+        decoder: str = "Linear",
+        encoder_extra_conv_n: int = 1
     ):
         """
         :param emb_dim: size of embeddings (output dim after encoder)
@@ -254,6 +340,7 @@ class CPC(nn.Module):
         :param encoder: type of Encoder in CPC model
         :param rnn: type of RNN in CPC model
         :param decoder: type of decoders (predicting next timestamps) in CPC model
+        :param encoder_extra_conv_n: encoder parameter extra_conv_n
         """
         super().__init__()
         encoders = {
@@ -261,15 +348,19 @@ class CPC(nn.Module):
             "BigResnetEncoder": CPCResnetEncoderBig,
             "BasicEncoder": CPCEncoder,
         }
-        decoders = {"Linear": CPCDecoder}
+        decoders = {"Linear": CPCDecoder, "Transformer": TransformerPredictor}
 
         if encoder not in encoders:
             raise ValueError(f"Unknown Encoder, can be one of {encoders.keys()}")
 
-        self.encoder = encoders[encoder](emb_dim)
+        self.encoder = encoders[encoder](emb_dim, encoder_extra_conv_n)
 
         if rnn == "GRU":
             self.rnn = nn.GRU(
+                input_size=emb_dim, hidden_size=context_dim, batch_first=True
+            )
+        elif rnn == "LSTM":
+            self.rnn = nn.LSTM(
                 input_size=emb_dim, hidden_size=context_dim, batch_first=True
             )
         else:
@@ -327,6 +418,7 @@ class CPC_base_model(pl.LightningModule):
         rnn: str = "GRU",
         decoder: str = "Linear",
         optimizer: str = "Adam",
+        encoder_extra_conv_n: int = 1
     ):
         """
         :param emb_dim: size of embeddings (output dim after encoder)
@@ -352,6 +444,7 @@ class CPC_base_model(pl.LightningModule):
             encoder=encoder,
             rnn=rnn,
             decoder=decoder,
+            encoder_extra_conv_n=encoder_extra_conv_n
         )
         self.neg_samples_mode = neg_samples_mode
         self.optimizer = optimizer
@@ -523,7 +616,7 @@ class CPC_base_model(pl.LightningModule):
                 self.model.parameters(), lr=2e-4, weight_decay=5e-4
             )
         elif self.optimizer == "AdamW":
-            optimizer = torch.optim.Adam(self.model.parameters(), lr=2e-4)
+            optimizer = torch.optim.AdamW(self.model.parameters(), lr=2e-4)
         lr_scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer, mode="max", factor=0.1, patience=3, verbose=True
         )

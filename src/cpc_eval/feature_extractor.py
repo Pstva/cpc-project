@@ -55,10 +55,30 @@ class CPC_feature_extractor(nn.Module):
         return emb
 
 
+# class MFCC_feature_extractor(nn.Module):
+#     def __init__(self, n_mfcc: int = 256, sr: int = 16000) -> None:
+#         super().__init__()
+#         self.MFCC = MFCC(n_mfcc=n_mfcc, melkwargs={"n_mels": max(128, n_mfcc), "n_fft": 321}, sample_rate=sr)
+
+#     def forward(self, x: torch.tensor) -> torch.tensor:
+#         """
+#         :param x: batched signal of shape [B, C, N]
+#             where
+#                 B - batch size
+#                 C - the number of channels (=1)
+#                 N -  the length of a signal
+#         :return: torch.tensor representing features for the signal,
+#         of shape [B, # of windows, n_mfcc]
+#         """
+#         x = x.view(x.size(0), -1)
+#         x = self.MFCC(x)
+#         return x.transpose(1, 2)
+
+
 class MFCC_feature_extractor(nn.Module):
     def __init__(self, n_mfcc: int = 256, sr: int = 16000) -> None:
         super().__init__()
-        self.MFCC = MFCC(n_mfcc=n_mfcc, melkwargs={"n_mels": max(128, n_mfcc), "n_fft": 321}, sample_rate=sr)
+        self.MFCC = MFCC(n_mfcc=n_mfcc, melkwargs={"n_mels": max(128, n_mfcc), "win_length": 160, "hop_length": 160}, sample_rate=sr)
 
     def forward(self, x: torch.tensor) -> torch.tensor:
         """

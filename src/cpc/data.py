@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Union
 from copy import deepcopy
 import torchaudio
+import glob
+from torch.nn import functional as F
 
 
 def augment_sequence(
@@ -204,7 +206,7 @@ class LibriSpeechOverlap(torchaudio.datasets.LIBRISPEECH):
 
     def sample_window(self, sig):
         if sig.shape[1] <= self.window_length:
-            return torch.pad(sig, (0, self.window_length - sig.shape[1]))
+            return F.pad(sig, (0, self.window_length - sig.shape[1]))
         # choose the timestamp from which we will take window of length 'self.window_length'
         ind = torch.randint(0, sig.shape[1] - self.window_length, size=(1,))
         # return the window starting at ind
@@ -213,6 +215,110 @@ class LibriSpeechOverlap(torchaudio.datasets.LIBRISPEECH):
     def get_libri_item(self, item):
         info = super().__getitem__(item)
         full_sig = info[0].reshape(1, -1)
+        sig = self.sample_window(full_sig)
+        return sig
+
+    def __getitem__(self, item) -> torch.tensor:
+        # getting sample of length 20480 from the audio
+        sig = self.get_libri_item(item)
+        if self.aug is None:
+            return sig, sig, sig
+
+        past, future_pos, future_neg = augment_sequence(sig, self.aug)
+        return past, future_pos, future_neg
+
+
+class StackedLibriSpeechOverlap(Dataset):
+    """
+    Expands the original LIBRISPEECH dataset from torchaudio for sampling random window from audios
+    """
+
+    def __init__(
+        self,
+        root: Union[str, Path], #train-960h with speaker subfolders
+        aug: dict[tuple[str], callable],
+        window_length: int = 20480,
+    ):
+        self.window_length = window_length
+        # data for sampling
+        self.root = root
+        self.paths = []
+
+        speakers = set(list(map(int, os.listdir(root))))
+        self.speaker2ids = {}
+        i = 0
+        for speaker in speakers:
+            speaker_flacs_paths = glob.glob(f"{os.path.join(root, str(speaker))}/*/*")
+            self.paths.extend(speaker_flacs_paths)
+            self.speaker2ids[speaker] = np.arange(i, i+len(speaker_flacs_paths))
+            i += len(speaker_flacs_paths)
+
+        self.aug = aug
+        # self.check_audios()
+
+        print(len(self))
+
+    # def check_audios(self):
+    #     self.errors = 0
+    #     for path in self.paths:
+    #         try: 
+    #             _ = torchaudio.load(path)
+    #         except RuntimeError:
+    #             self.errors += 1
+    #     print(self.errors)
+
+    def __len__(self):
+        return len(self.paths)
+
+    def sample_window(self, sig):
+        if sig.shape[1] <= self.window_length:
+            return F.pad(sig, (0, self.window_length - sig.shape[1]))
+        # choose the timestamp from which we will take window of length 'self.window_length'
+        ind = torch.randint(0, sig.shape[1] - self.window_length, size=(1,))
+        # return the window starting at ind
+        return sig[:, ind : ind + self.window_length]
+
+    def get_libri_item(self, item):
+        full_sig, _ = torchaudio.load(self.paths[item])
+        full_sig = full_sig.reshape(1, -1)
+        sig = self.sample_window(full_sig)
+        return sig
+
+    def __getitem__(self, item) -> torch.tensor:
+        # getting sample of length 20480 from the audio
+        sig = self.get_libri_item(item)
+        if self.aug is None:
+            return sig, sig, sig
+
+        past, future_pos, future_neg = augment_sequence(sig, self.aug)
+        return past, future_pos, future_neg
+    
+
+class VoxcelebDataset(Dataset):
+    def __init__(
+        self,
+        root: Union[str, Path], #train-960h with speaker subfolders
+        aug: dict[tuple[str], callable],
+        window_length: int = 20480,
+    ):
+        self.paths = []
+        self.speaker2ids = {}
+        pass
+
+    def __len__(self):
+        return len(self.paths)
+
+    def sample_window(self, sig):
+        if sig.shape[1] <= self.window_length:
+            return F.pad(sig, (0, self.window_length - sig.shape[1]))
+        # choose the timestamp from which we will take window of length 'self.window_length'
+        ind = torch.randint(0, sig.shape[1] - self.window_length, size=(1,))
+        # return the window starting at ind
+        return sig[:, ind : ind + self.window_length]
+
+    def get_libri_item(self, item):
+        full_sig, _ = torchaudio.load(self.paths[item])
+        full_sig = full_sig.reshape(1, -1)
         sig = self.sample_window(full_sig)
         return sig
 

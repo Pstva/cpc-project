@@ -1,0 +1,5 @@
+encoder: BigResnetEncoder
+rnn: LSTM
+decoder: Linear
+encoder_extra_conv_n: 4
+# ~21 million parameters in encoder

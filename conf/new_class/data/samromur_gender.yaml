@@ -1,0 +1,7 @@
+root_path: data/samromur_21.05
+metadata_path: data/samromur_21.05/metadata.tsv
+max_size_seq: 10 #sec
+sample_rate: 16000
+out_dim: 2
+class_task: gender
+name: samromur_gender

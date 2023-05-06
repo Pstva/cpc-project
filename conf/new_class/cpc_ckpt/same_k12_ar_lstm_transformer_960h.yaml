@@ -1,0 +1,3 @@
+model_name: same_k12_ar_lstm_transformer_960h
+model_ckpt: models/cpc/same_k12_lstm_transformer_960h_ar-0.7-past|fut/cpc_epoch=2_val_avg_acc=0.944.ckpt
+

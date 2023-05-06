@@ -127,7 +127,7 @@ def train_model(args: DictConfig):
                                      max_size=args.data.max_size_seq)
 
     # speechcommands1, speechcommands2
-    elif args.data.name == 'speechcommands':
+    elif args.data.name == 'speechcommands1' or args.data.name == 'speechcommands2':
         from .data import SpeechCommandsDataset
         train_data = SpeechCommandsDataset(root=args.data.root_path,
                                      subset="train",
@@ -148,30 +148,34 @@ def train_model(args: DictConfig):
                                      sample_rate=args.data.sample_rate,
                                      max_size=args.data.max_size_seq)
     
-    elif args.data.name == 'samromur':
-        from .data import AgeGenderSamromurDataset
-        train_data = AgeGenderSamromurDataset(
+    elif args.data.name.startswith("samromur"):
+        assert args.data.name in ["samromur_children", "samromur_gender"]
+        from .data import SamromurDataset
+        train_data = SamromurDataset(
             root=args.data.root_path,
             subset="train",
             metadata_path=args.data.metadata_path,
             sample_rate=args.data.sample_rate,
-            max_size=args.data.max_size_seq
+            max_size=args.data.max_size_seq,
+            class_task=args.data.class_task
         )
 
-        val_data = AgeGenderSamromurDataset(
+        val_data = SamromurDataset(
             root=args.data.root_path,
             subset="val",
             metadata_path=args.data.metadata_path,
             sample_rate=args.data.sample_rate,
-            max_size=args.data.max_size_seq
+            max_size=args.data.max_size_seq,
+            class_task=args.data.class_task
         )
 
-        test_data = AgeGenderSamromurDataset(
+        test_data = SamromurDataset(
             root=args.data.root_path,
             subset="val",
             metadata_path=args.data.metadata_path,
             sample_rate=args.data.sample_rate,
-            max_size=args.data.max_size_seq
+            max_size=args.data.max_size_seq,
+            class_task=args.data.class_task
         )
     else:
         raise ValueError(f'unknown dataset for classification {args.data.name}')
@@ -185,7 +189,7 @@ def train_model(args: DictConfig):
         or args.features.features_mode == "hubert"
     ):
         in_dim = 768
-    elif args.features.features_mode == "cpc-facebook" or args.task.task == "mfcc":
+    elif args.features.features_mode == "cpc-facebook" or args.task.task == "mfcc" or "transformer" in args.cpc_ckpt.model_name:
         pass
     elif args.emb_mode.mode == "z":
         in_dim = 512
@@ -205,26 +209,41 @@ def train_model(args: DictConfig):
 
     # init Pytorch-lightning model
     if args.task.task == "speaker":
-        model_type = SeqClassificationModel
+        pl_model = SeqClassificationModel(
+                feature_mode=args.features.features_mode,
+                in_dim=in_dim,
+                out_dim=out_dim,
+                class_lr=args.train_params.class_model_lr,
+                cpc_ckpt_path=(
+                    args.cpc_ckpt.model_ckpt
+                    if args.features.features_mode != "cpc-facebook"
+                    else args.features.model_ckpt
+                ),
+                classifier_layers_num=args.classifier.layers,
+                emb_mode=args.emb_mode.mode,
+                encoder=args.cpc.encoder,
+                rnn=args.cpc.rnn,
+                decoder=args.cpc.decoder,
+                normalize_cpc=bool(args.train_params.normalize_cpc),
+                class_unit_length=args.train_params.class_unit_length
+            )
     else:
-        model_type = PhonemeClassificationModel
-
-    pl_model = model_type(
-            feature_mode=args.features.features_mode,
-            in_dim=in_dim,
-            out_dim=out_dim,
-            class_lr=args.train_params.class_model_lr,
-            cpc_ckpt_path=(
-                args.cpc_ckpt.model_ckpt
-                if args.features.features_mode != "cpc-facebook"
-                else args.features.model_ckpt
-            ),
-            classifier_layers_num=args.classifier.layers,
-            emb_mode=args.emb_mode.mode,
-            encoder=args.cpc.encoder,
-            rnn=args.cpc.rnn,
-            decoder=args.cpc.decoder,
-            normalize_cpc=bool(args.train_params.normalize_cpc),
+        pl_model = PhonemeClassificationModel(
+                feature_mode=args.features.features_mode,
+                in_dim=in_dim,
+                out_dim=out_dim,
+                class_lr=args.train_params.class_model_lr,
+                cpc_ckpt_path=(
+                    args.cpc_ckpt.model_ckpt
+                    if args.features.features_mode != "cpc-facebook"
+                    else args.features.model_ckpt
+                ),
+                classifier_layers_num=args.classifier.layers,
+                emb_mode=args.emb_mode.mode,
+                encoder=args.cpc.encoder,
+                rnn=args.cpc.rnn,
+                decoder=args.cpc.decoder,
+                normalize_cpc=bool(args.train_params.normalize_cpc),
         )
 
 

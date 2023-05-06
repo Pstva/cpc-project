@@ -5,7 +5,7 @@ from torch.utils.data import DataLoader
 from pytorch_lightning.callbacks.early_stopping import EarlyStopping
 from pytorch_lightning.callbacks import ModelCheckpoint
 from ..utils import set_seed
-from .data import BatchSampler, LibriSpeech, LibriSpeechOverlap
+from .data import BatchSampler, LibriSpeech, LibriSpeechOverlap, StackedLibriSpeechOverlap
 from pytorch_lightning import loggers as pl_loggers
 import hydra
 from omegaconf import DictConfig, OmegaConf
@@ -52,6 +52,7 @@ def train_model(args: DictConfig):
         rnn=args.architecture.rnn,
         decoder=args.architecture.decoder,
         optimizer=args.optimizer,
+        encoder_extra_conv_n=args.architecture.encoder_extra_conv_n
     )
 
     if args.aug == "" or args.aug is None:
@@ -88,14 +89,18 @@ def train_model(args: DictConfig):
                     x_size=20480,
                 )
 
+    if args.data.dataset == 'StackedLibriSpeech':
+        train_data = StackedLibriSpeechOverlap(args.data.train_path, aug=aug)
+        val_data = LibriSpeech(args.data.val_path, aug=None)
+
     # defining the data and dataloaders
-    if args.data.data_mode == "non-overlap":
+    elif args.data.data_mode == "non-overlap":
         train_data = LibriSpeech(data_path=args.data.train_path, aug=aug)
         val_data = LibriSpeech(args.data.val_path, aug=None)
     else:
         train_data = LibriSpeechOverlap(
             root=args.data.train_path,
-            url="train-clean-100",
+            url=args.data.url,
             folder_in_archive="LibriSpeech",
             aug=aug,
         )

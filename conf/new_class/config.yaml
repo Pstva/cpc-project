@@ -20,3 +20,4 @@ train_params:
   normalize_cpc: 1
   class_model_lr: 0.0002
   in_dim: 256
+  class_unit_length: 20480

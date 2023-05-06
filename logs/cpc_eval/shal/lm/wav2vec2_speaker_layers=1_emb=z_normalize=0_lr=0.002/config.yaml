@@ -1,0 +1,35 @@
+data:
+  root_path: data/SHALCAS22A/corpus
+  max_size_seq: 10
+  sample_rate: 16000
+  out_dim: 60
+  name: shal
+cpc:
+  encoder: ResnetEncoder
+  rnn: GRU
+  decoder: Linear
+features:
+  features_mode: wav2vec2
+task:
+  task: speaker
+classifier:
+  layers: 1
+emb_mode:
+  mode: z
+output:
+  extra_path: lm
+cpc_ckpt:
+  model_name: ''
+  model_ckpt: ''
+log_root: logs/cpc_eval/
+ckpt_root: models/cpc_eval/
+train_params:
+  max_epochs: 200
+  patience: 10
+  gpus: 1
+  seed: 42
+  bs: 64
+  normalize_cpc: 0
+  class_model_lr: 0.002
+  in_dim: 256
+  class_unit_length: 20480

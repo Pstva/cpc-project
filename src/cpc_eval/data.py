@@ -321,7 +321,7 @@ class SpeechCommandsDataset(Dataset):
                  val_split_files: str,
                  test_split_files: str,
                  sample_rate: int = 16000,
-                 max_size: int = 10,
+                 max_size: int = 1,
                  ) -> None:
         """
         :param root: root folder with the dataset, structure:
@@ -337,6 +337,7 @@ class SpeechCommandsDataset(Dataset):
             files in format: "class_name/wav_name.wav"
         :param max_size: maximum length of the audio to return (in seconds). If the length is less/bigger than max_size, 
             the audio is padded/cutted to the necessary size
+            speechcommands audio are all of length 1 sec (should be)
         :param sample_rate: necessary sample rate of the audio. Resample audio, if its sample rate is different
         """
         super().__init__()
@@ -362,8 +363,8 @@ class SpeechCommandsDataset(Dataset):
         elif subset == 'train':
             val_paths, test_paths = set(val_paths), set(test_paths)
             all_paths = [p[len(f"{root}/"):] for p in glob.glob(f"{root}/*/*")]
-            self.paths = [p for p in all_paths if p not in val_paths and p not in test_paths]
-        classes_names = sorted([x for x in os.listdir(root) if os.path.isdir(os.path.join(root, x)) and not x.startswith("_")])
+            self.paths = [p for p in all_paths if p not in val_paths and p not in test_paths and os.path.dirname(p) != "_background_noise_"]
+        classes_names = sorted([x for x in os.listdir(root) if os.path.isdir(os.path.join(root, x)) and x != "_background_noise_"])
         self.class2id = {k: i for i, k in enumerate(classes_names)}
 
     def __len__(self) -> int:
@@ -378,35 +379,43 @@ class SpeechCommandsDataset(Dataset):
         sig, sr = torchaudio.load(os.path.join(self.root, audio_path))
         sig = resample(sig, sr, self.sample_rate)
         sig = make_one_channel(sig)
-        sig, mask = make_one_size(sig, self.max_size)
+        sig, _ = make_one_size(sig, self.max_size)
+        mask = torch.ones(size=(self.max_size,), dtype=torch.bool)
 
         speaker_id = self.define_speaker(audio_path)
  
         return sig, mask, torch.tensor(speaker_id, dtype=torch.long)
 
 
-class AgeGenderSamromurDataset(Dataset):
+class SamromurDataset(Dataset):
     def __init__(self, 
                  root: str, 
                  subset: str,
                  metadata_path: str,
+                 class_task: str,
                  sample_rate: int = 16000,
                  max_size: int = 10,
                  ) -> None:
         """
         :param root: root folder with the dataset, structure:
             root/:
-                data_train/:
+                train/:
                     speaker0/:
                         flacs
                     ...
-                data_test/:
+                test/:
+                    speaker110/:
+                        flacs
+                    ...
+
+                ddev/:
                     speaker110/:
                         flacs
                     ...
 
         :param subset: subset of the data, one of ["train", "val", "test"]
         :param metadata_path: path to metadata.tsv file
+        :param class_task: classification task - one of ['age', 'gender']
         :param max_size: maximum length of the audio to return (in seconds). If the length is less/bigger than max_size, 
             the audio is padded/cutted to the necessary size
         :param sample_rate: necessary sample rate of the audio. Resample audio, if its sample rate is different
@@ -416,40 +425,29 @@ class AgeGenderSamromurDataset(Dataset):
         self.root = root
         self.sample_rate = sample_rate
         self.max_size = max_size * sample_rate
+        assert class_task in ['age', 'gender']
+        self.class_task = class_task
         self.speaker2label = self.define_label(metadata_path)
-
-        if subset == 'test':
-            self.paths = glob.glob(f"{root}/data_test/*/*")
-        elif subset == 'train' or subset == 'val':
-            # manually splitting train data to train and val, because original dev set has no gender labels, so we won't use it
-            speaker_paths = sorted(os.listdir(os.path.join(root, "data_train")))
-            rng = np.random.default_rng(seed=42)
-            rng.shuffle(speaker_paths)
-            if subset == 'train':
-                speakers = set(speaker_paths[:int(len(speaker_paths) * 0.7)])
-            else:
-                speakers = set(speaker_paths[int(len(speaker_paths) * 0.7):])
-            self.paths = [p for p in glob.glob(f"{root}/data_train/*/*") if os.path.basename(p).split('-')[0] in speakers]
-
+        
+        if subset == 'train':
+            self.paths = glob.glob(f"{root}/train/*/*")
+        elif subset == 'val':
+            self.paths = glob.glob(f"{root}/dev/*/*")
+        elif subset == 'test':
+            self.paths = glob.glob(f"{root}/test/*/*")
         self.paths = [p for p in self.paths if int(os.path.basename(p).split('-')[0]) in self.speaker2label]
 
     def define_label(self, metadata_path: str) -> dict[int, int]:
         """
-        filters out audios with NaN gender values, and maps gender+age information to trainign label
+        Creates dictionary {speaker_id: label} that maps speaker to its age|gender binary label
         """
-        agegender2label = {
-            ('male', 0): 0, #child boy
-            ('female', 0): 1, #child girl
-            ('male', 1): 2, #not child boy
-            ('female', 1): 3, #not child girl
-        }
         data = pd.read_csv(metadata_path, sep='\t')
-        data['age_binary'] = data['age'].apply(lambda x: 1 if x == '13-17'or int(x) >= 12 else 0)
-        data = data.query("gender in ['female', 'male']")[['speaker_id', 'gender', 'age_binary']].drop_duplicates()
-        # labels
-        speaker2labels = {}
-        for _, (speaker_id, gender, age) in data.iterrows():
-            speaker2labels[int(speaker_id)] = agegender2label[(gender, age)]
+        if self.class_task == 'age':
+            data['label'] = data['age'].apply(lambda x: 1 if x == '13-17'or int(x) >= 12 else 0)
+        else:
+            data['label'] = data['gender'].apply(lambda x: 0 if x == 'male' else 1)
+        data = data[['speaker_id', 'label']].drop_duplicates()
+        speaker2labels = {int(speaker): label for speaker, label in zip(data['speaker_id'].tolist(), data['label'].tolist())}
         return speaker2labels
 
     def __len__(self) -> int:
@@ -466,6 +464,8 @@ class AgeGenderSamromurDataset(Dataset):
         label = self.speaker2label[speaker_id]
  
         return sig, mask, torch.tensor(label, dtype=torch.long)
+
+
 
 if __name__ == "__main__":
     # # train LibriSpeech speaker

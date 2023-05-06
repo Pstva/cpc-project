@@ -1,0 +1,4 @@
+dataset: StackedLibriSpeech
+train_path: /media/public/alena_p/librispeech/train-960h/LibriSpeech/train-960h # mounted in docker in the same way
+val_path: data/data_sampled/dev-clean
+data_mode: random-overlap

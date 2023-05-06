@@ -211,9 +211,8 @@ class SeqClassificationModel(pl.LightningModule):
             real_label = y[i]
 
             real_sig = x[i, :, mask[i]] #[1, N]
-
             windows = real_sig[:, :(real_sig.shape[1] // self.unit_length * self.unit_length)].view(real_sig.shape[1] // self.unit_length, -1).unsqueeze(1) #[sig.shape//20480, 1, 20480]
-            
+
             seq_preds = self(windows).view(-1, self.out_dim) # shape [sig.shape//20480,  out_dim]
             all_preds.append(seq_preds)
 
@@ -429,7 +428,7 @@ class PhonemeClassificationModel(pl.LightningModule):
 
         # separate embeddings for all timestamps in the sequence
         # mask for identifying padding
-        x, y, mask = batch
+        x, mask, y = batch
         preds = self(x).view(-1, self.out_dim)
         label_preds = torch.argmax(preds, dim=1)
         y = y.flatten()

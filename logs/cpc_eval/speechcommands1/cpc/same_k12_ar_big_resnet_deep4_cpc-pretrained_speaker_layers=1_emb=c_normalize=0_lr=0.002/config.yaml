@@ -1,0 +1,37 @@
+data:
+  root_path: data/speech_commands_v0.01
+  max_size_seq: 1
+  sample_rate: 16000
+  out_dim: 30
+  name: speechcommands1
+  val_split_files: data/speech_commands_v0.01/validation_list.txt
+  test_split_files: data/speech_commands_v0.01/testing_list.txt
+cpc:
+  encoder: ResnetEncoder
+  rnn: GRU
+  decoder: Linear
+features:
+  features_mode: cpc-pretrained
+task:
+  task: speaker
+classifier:
+  layers: 1
+emb_mode:
+  mode: c
+output:
+  extra_path: cpc
+cpc_ckpt:
+  model_name: same_k12_ar_big_resnet_deep4
+  model_ckpt: models/cpc/same_k12_big_resnet_deep4_lstm_ar-0.7-past|fut/cpc_epoch=11_val_avg_acc=0.945.ckpt
+log_root: logs/cpc_eval/
+ckpt_root: models/cpc_eval/
+train_params:
+  max_epochs: 200
+  patience: 10
+  gpus: 1
+  seed: 42
+  bs: 64
+  normalize_cpc: 0
+  class_model_lr: 0.002
+  in_dim: 256
+  class_unit_length: 16000
