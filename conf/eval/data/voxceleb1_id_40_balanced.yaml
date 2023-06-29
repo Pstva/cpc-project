@@ -1,0 +1,6 @@
+root_path: data/voxceleb1ident
+max_size_seq: 10 #sec
+sample_rate: 16000
+out_dim: 40
+name: voxceleb_40_balanced
+meta_url: iden_split_40balanced.txt # only 40 speakers, balanced

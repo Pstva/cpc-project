@@ -5,7 +5,7 @@ from torch.utils.data import DataLoader
 from pytorch_lightning.callbacks.early_stopping import EarlyStopping
 from pytorch_lightning.callbacks import ModelCheckpoint
 from ..utils import set_seed
-from .data import BatchSampler, LibriSpeech, LibriSpeechOverlap, StackedLibriSpeechOverlap
+from .data import BatchSampler, LibriSpeech, LibriSpeechOverlap, StackedLibriSpeechOverlap, VoxcelebDataset
 from pytorch_lightning import loggers as pl_loggers
 import hydra
 from omegaconf import DictConfig, OmegaConf
@@ -89,10 +89,12 @@ def train_model(args: DictConfig):
                     x_size=20480,
                 )
 
-    if args.data.dataset == 'StackedLibriSpeech':
+    if args.data.dataset == 'voxceleb2':
+        train_data = VoxcelebDataset(args.data.train_path, aug=aug, mode='train')
+        val_data = VoxcelebDataset(args.data.train_path, aug=None, mode='val')
+    elif args.data.dataset == 'StackedLibriSpeech':
         train_data = StackedLibriSpeechOverlap(args.data.train_path, aug=aug)
         val_data = LibriSpeech(args.data.val_path, aug=None)
-
     # defining the data and dataloaders
     elif args.data.data_mode == "non-overlap":
         train_data = LibriSpeech(data_path=args.data.train_path, aug=aug)
@@ -153,7 +155,7 @@ def train_model(args: DictConfig):
         callbacks=[MyEarlyStopping, MyModelCheckpoint],
         log_every_n_steps=1,
         logger=tb_logger,
-        val_check_interval=1 / 3,
+        val_check_interval=args.val_check_interval,
         gradient_clip_val=2,  # clipping grads by norm
         precision=16,
         strategy="dp",
@@ -163,7 +165,7 @@ def train_model(args: DictConfig):
 
     # saving config
     with open(
-        os.path.join(args.output.log_root, args.model_name, "config.yaml"), "w"
+        os.path.join(args.output.log_root, f"{args.model_name}_{args.aug.name}", "config.yaml"), "w"
     ) as f:
         print("Saving config")
         f.write(OmegaConf.to_yaml(args))

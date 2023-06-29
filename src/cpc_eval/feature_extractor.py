@@ -12,12 +12,16 @@ class CPC_feature_extractor(nn.Module):
     def __init__(self, 
                  cpc_model: nn.Module,
                  emb_mode: str,
-                 normalize: bool = True,
+                 normalize: bool = True
                  ) -> None:
         super().__init__()
         self.model = cpc_model
         self.emb_mode = emb_mode
         self.normalize = normalize
+        
+        if self.emb_mode == 'c_deep':
+            num_layers = len(self.model.rnn.model.layers)
+            self.pool_emb = WeightedAvg(num_layers)
 
     def forward(self, x: torch.tensor) -> torch.tensor:
         """
@@ -40,45 +44,38 @@ class CPC_feature_extractor(nn.Module):
             if emb_mode==z: [B, N // 160, 512]
         for cpc-facebook: [B, N//160, 256]
         """
-        z_emb, c_emb = self.model(x)
 
-        if self.emb_mode == "c":
-            emb = c_emb
-        elif self.emb_mode == "z":
-            emb = z_emb
+        if self.emb_mode=='c_deep':
+            z = self.model.encoder(x).transpose(1, 2)
+            hidden_states, _ = self.model.rnn(z, return_hidden_states=True)
+            emb = self.pool_emb(hidden_states)
         else:
-            raise ValueError(f"Unknown embeddings mode: {self.emb_mode}")
-        
-        if self.normalize:
-            emb = torch.nn.functional.normalize(emb, dim=-1)
+            z_emb, c_emb = self.model(x)
+
+            if self.emb_mode == "c":
+                emb = c_emb
+            elif self.emb_mode == "z":
+                emb = z_emb
+            elif self.emb_mode == 'z&c':
+                emb = torch.cat((z_emb, c_emb), dim=-1)
+            else:
+                raise ValueError(f"Unknown embeddings mode: {self.emb_mode}")
+            
+            if self.normalize:
+                emb = torch.nn.functional.normalize(emb, dim=-1)
 
         return emb
-
-
-# class MFCC_feature_extractor(nn.Module):
-#     def __init__(self, n_mfcc: int = 256, sr: int = 16000) -> None:
-#         super().__init__()
-#         self.MFCC = MFCC(n_mfcc=n_mfcc, melkwargs={"n_mels": max(128, n_mfcc), "n_fft": 321}, sample_rate=sr)
-
-#     def forward(self, x: torch.tensor) -> torch.tensor:
-#         """
-#         :param x: batched signal of shape [B, C, N]
-#             where
-#                 B - batch size
-#                 C - the number of channels (=1)
-#                 N -  the length of a signal
-#         :return: torch.tensor representing features for the signal,
-#         of shape [B, # of windows, n_mfcc]
-#         """
-#         x = x.view(x.size(0), -1)
-#         x = self.MFCC(x)
-#         return x.transpose(1, 2)
 
 
 class MFCC_feature_extractor(nn.Module):
     def __init__(self, n_mfcc: int = 256, sr: int = 16000) -> None:
         super().__init__()
-        self.MFCC = MFCC(n_mfcc=n_mfcc, melkwargs={"n_mels": max(128, n_mfcc), "win_length": 160, "hop_length": 160}, sample_rate=sr)
+        self.downsample_rate=160
+        self.MFCC = MFCC(n_mfcc=n_mfcc, 
+                         melkwargs={"n_mels": max(128, n_mfcc), 
+                                                   "win_length": self.downsample_rate, 
+                                                   "hop_length": self.downsample_rate}, 
+                        sample_rate=sr)
 
     def forward(self, x: torch.tensor) -> torch.tensor:
         """
@@ -90,9 +87,10 @@ class MFCC_feature_extractor(nn.Module):
         :return: torch.tensor representing features for the signal,
         of shape [B, # of windows, n_mfcc]
         """
+        windows_num = x.shape[-1] // self.downsample_rate
         x = x.view(x.size(0), -1)
         x = self.MFCC(x)
-        return x.transpose(1, 2)
+        return x.transpose(1, 2)[:, :windows_num, :]
 
 
 class WeightedAvg(nn.Module):
@@ -126,7 +124,6 @@ class LM_feature_extractor(nn.Module):
         """
         Extracts features from Large models
         :param model: model to use, one of {wav2vec2, hubert}
-        :param normalize_audio: whether to standardize audio before processing
         """
         super().__init__()
         if model == "wav2vec2":

@@ -1,0 +1,2 @@
+model_name: same_k12_resnet_voxceleb
+model_ckpt: models/cpc/same_k12_resnet_voxceleb2_ar-0.7-past|fut/cpc_epoch=11_val_avg_acc=0.940.ckpt

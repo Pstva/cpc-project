@@ -1,3 +1,0 @@
-encoder: BigResnetEncoder
-rnn: GRU
-decoder: Linear

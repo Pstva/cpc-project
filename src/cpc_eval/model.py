@@ -6,7 +6,7 @@ from typing import Union
 from ..cpc.models import CPC_base_model
 from .cpc_facebook import load_cpc_features
 from .feature_extractor import CPC_feature_extractor, LM_feature_extractor, MFCC_feature_extractor
-
+from torchmetrics import Accuracy, F1Score
 
 
 class LinearClassifier(nn.Module):
@@ -52,7 +52,8 @@ class SeqClassificationModel(pl.LightningModule):
         encoder="ResnetEncoder",
         rnn: str = "GRU",
         decoder: str = "Linear",
-        class_unit_length: int = 20480
+        class_unit_length: int = 20480,
+        include_deep_layers: bool = False
     ):
         super().__init__()
         """
@@ -85,10 +86,11 @@ class SeqClassificationModel(pl.LightningModule):
                 .model
             )
             self.encoder = CPC_feature_extractor(
-                cpc_model, emb_mode=("z" if emb_mode=='z' else "c"), normalize=normalize_cpc
+                cpc_model, emb_mode=emb_mode, normalize=normalize_cpc
             )
             self.encoder.eval()
             self.encoder.requires_grad_(False)
+            # self.encoder.pool_emb.train()
         elif feature_mode == "cpc-fully":
             cpc_model = CPC_base_model(encoder=encoder, rnn=rnn, decoder=decoder).model
             self.encoder = CPC_feature_extractor(
@@ -113,6 +115,7 @@ class SeqClassificationModel(pl.LightningModule):
             self.encoder.pool_emb.train()
 
         self.feature_mode = feature_mode
+        self.include_deep_layers=include_deep_layers
         self.emb_mode = emb_mode
         self.classifier = LinearClassifier(in_dim, out_dim, classifier_layers_num)
         self.class_lr = class_lr
@@ -121,9 +124,10 @@ class SeqClassificationModel(pl.LightningModule):
         self.loss_f = nn.CrossEntropyLoss()
 
     def forward(self, x):
+        
         emb = self.encoder(x) #[B, #windows, emb_dim]
         # if sequence classification, we need to pool one sequence embedding
-        if self.emb_mode in ['c', 'z']:
+        if self.emb_mode in ['c', 'z', 'z_deep', 'c_deep', 'z&c']:
             emb = emb.mean(dim=1)
         elif self.emb_mode == 'c_last':
             emb = emb[:, -1, :]
@@ -255,7 +259,7 @@ class SeqClassificationModel(pl.LightningModule):
 
     def configure_optimizers(self):
         """Define optimizers and LR schedulers."""
-        if self.feature_mode in ["cpc-fully", "wav2vec2", "hubert"] :
+        if self.feature_mode in ["cpc-fully", "wav2vec2", "hubert"] or self.include_deep_layers==True:
             params = [
                 {"params": self.encoder.parameters(), "lr": 2e-4},
                 {"params": self.classifier.parameters(), "lr": self.class_lr},
@@ -290,6 +294,7 @@ class SeqClassificationModel(pl.LightningModule):
 
         x, mask, y = batch
 
+        full_total_preds = []
         # separate predictions for each segment of length 20480
         for i in range(x.shape[0]):
             real_label = y[i]
@@ -303,6 +308,7 @@ class SeqClassificationModel(pl.LightningModule):
             # take the most popular prediction for calculating accuracy
             label_preds = torch.argmax(seq_preds, dim=1) # shape [sig.shape//20480,]
             total_pred, _ = torch.mode(label_preds) # 1 prediction for the whole signal x[i]
+            full_total_preds.append(total_pred)
             TPs.append(total_pred == real_label)    
             expanded_labels.extend([real_label for _ in range(seq_preds.shape[0])]) # add list with labels for current windows
 
@@ -314,12 +320,15 @@ class SeqClassificationModel(pl.LightningModule):
 
         window_preds = torch.argmax(all_preds, dim=1)
             
+        full_total_preds = torch.stack(full_total_preds, dim=0)
         return {
                     "test_loss": loss,
                     "test_tp_full": sum(TPs),
                     "test_all_full": y.shape[0],
                     "test_tp_cut": sum(window_preds == all_labels),
                     "test_all_cut": all_preds.shape[0],
+                    "preds": full_total_preds.flatten(),
+                    "targets": y.flatten()
                 }
 
     def test_epoch_end(self, outputs: list):
@@ -331,12 +340,24 @@ class SeqClassificationModel(pl.LightningModule):
         avg_loss = torch.stack([x["test_loss"] for x in outputs]).mean()
         acc_full = sum([x["test_tp_full"] for x in outputs]) / sum([x["test_all_full"] for x in outputs])
         acc_cut = sum([x["test_tp_cut"] for x in outputs]) / sum([x["test_all_cut"] for x in outputs])
+
+        all_preds = torch.hstack([x['preds'] for x in outputs])
+        all_targets = torch.hstack([x['targets'] for x in outputs])
+        acc_f  = Accuracy(task='multiclass', num_classes=self.out_dim).to(self.device)
+        acc_f_b  = Accuracy(task='multiclass', average='weighted', num_classes=self.out_dim).to(self.device)
+        f1_f = F1Score(task='multiclass', num_classes=self.out_dim, average='weighted').to(self.device)
+        acc_full2 = acc_f(all_preds, all_targets)
+        acc_balanced = acc_f_b(all_preds, all_targets)
+        f1_score = f1_f(all_preds, all_targets)
         print(
             f"Epoch {self.trainer.current_epoch}, Test_loss: {round(float(avg_loss), 3)}, Test_acc: {round(float(acc_full), 3)}, Test_acc_win: {round(float(acc_cut), 3)}"
         )
         self.log("test_loss", avg_loss, prog_bar=True, on_epoch=True, on_step=False)
         self.log("test_acc", acc_full, prog_bar=True, on_epoch=True, on_step=False)
         self.log("test_acc_windows", acc_cut, prog_bar=True, on_epoch=True, on_step=False)
+        self.log("test_acc2", acc_full2, prog_bar=True, on_epoch=True, on_step=False)
+        self.log("test_acc_balanced", acc_balanced, prog_bar=True, on_epoch=True, on_step=False)
+        self.log("test_f1", f1_score, prog_bar=True, on_epoch=True, on_step=False)
 
 
 
@@ -354,6 +375,7 @@ class PhonemeClassificationModel(pl.LightningModule):
         encoder="ResnetEncoder",
         rnn: str = "GRU",
         decoder: str = "Linear",
+        include_deep_layers: bool = False
     ):
         super().__init__()
         """
@@ -384,7 +406,7 @@ class PhonemeClassificationModel(pl.LightningModule):
                 .model
             )
             self.encoder = CPC_feature_extractor(
-                cpc_model, emb_mode=("z" if emb_mode=='z' else "c"), normalize=normalize_cpc
+                cpc_model, emb_mode=emb_mode, normalize=normalize_cpc
             )
             self.encoder.eval()
             self.encoder.requires_grad_(False)
@@ -401,11 +423,13 @@ class PhonemeClassificationModel(pl.LightningModule):
             self.encoder = CPC_feature_extractor(
                 cpc_model, emb_mode=("z" if emb_mode=='z' else "c"), normalize=False
             )
-            self.encoder.eval()
-            self.encoder.requires_grad_(False)
+            self.encoder.model.eval()
+            self.encoder.model.requires_grad_(False)
+            self.encoder.pool_emb.train()
 
         self.feature_mode = feature_mode
         self.emb_mode = emb_mode
+        self.include_deep_layers = include_deep_layers
 
         self.classifier = LinearClassifier(in_dim, out_dim, classifier_layers_num)
         self.class_lr = class_lr
@@ -505,7 +529,7 @@ class PhonemeClassificationModel(pl.LightningModule):
 
     def configure_optimizers(self):
         """Define optimizers and LR schedulers."""
-        if self.feature_mode == "cpc-fully":
+        if self.feature_mode in ["cpc-fully", "wav2vec2", "hubert"] or self.include_deep_layers==True:
             params = [
                 {"params": self.encoder.parameters(), "lr": 2e-4},
                 {"params": self.classifier.parameters(), "lr": self.class_lr},

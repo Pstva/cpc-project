@@ -1,2 +1,0 @@
-model_name: same_k12_ar_0.7_all
-model_ckpt: models/cpc/same_k12_overlap_ar-0.7-all/cpc_epoch=14_val_avg_acc=0.850.ckpt

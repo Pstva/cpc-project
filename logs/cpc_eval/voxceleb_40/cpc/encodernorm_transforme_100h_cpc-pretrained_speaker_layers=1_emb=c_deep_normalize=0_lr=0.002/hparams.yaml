@@ -1,0 +1,13 @@
+feature_mode: cpc-pretrained
+in_dim: 512
+out_dim: 40
+class_lr: 0.002
+cpc_ckpt_path: models/cpc/encoder_norm_transformer_libri100h_ar-0.7-past|fut/cpc_epoch=4_val_avg_acc=0.308.ckpt
+classifier_layers_num: 1
+emb_mode: c_deep
+normalize_cpc: false
+encoder: ResnetEncoder
+rnn: GRU
+decoder: Linear
+class_unit_length: 20480
+include_deep_layers: false

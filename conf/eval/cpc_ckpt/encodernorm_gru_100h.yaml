@@ -1,0 +1,2 @@
+model_name: encodernorm_gru_100h
+model_ckpt: models/cpc/encoder_norm_gru_libri100h_ar-0.7-past|fut/cpc_epoch=38_val_avg_acc=0.822.ckpt

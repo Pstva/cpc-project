@@ -2,6 +2,7 @@
 .idea/
 src/__pycache__/
 src/cpc/__pycache__/
+src/reports/
 __pycache__/
 /libri-light/
 models/
@@ -11,6 +12,8 @@ multirun/
 outputs/
 Dockerfile2
 hydra_experiments.md
+notebook/
+
 notebooks/t.ipynb
 /logs/par_old/
 /logs/classifier_logs/

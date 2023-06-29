@@ -300,10 +300,34 @@ class VoxcelebDataset(Dataset):
         root: Union[str, Path], #train-960h with speaker subfolders
         aug: dict[tuple[str], callable],
         window_length: int = 20480,
+        mode: str = 'train' # train or val
     ):
-        self.paths = []
+        """
+        voxceleb2/
+            speaker_id_folder/
+                utterance_id/
+                    wav0.wav
+                    wav1.wav
+        """
+        self.aug = aug
+        self.window_length = window_length
+
         self.speaker2ids = {}
-        pass
+        self.paths = [] #glob.glob(f"{root}/*/*") # speaker_folders/utterance_folders
+        speaker_folders = os.listdir(root)
+        # first 1000 speaker will be in val data, the rest ~5000 - in train data
+        if mode == 'train':
+            speaker_folders = speaker_folders[1000:]
+        elif mode == 'val': 
+            speaker_folders = speaker_folders[:1000]
+        else:
+            raise ValueError(f"unknown dataset mode {mode}")
+        i = 0
+        for speaker in speaker_folders:
+            utterance_folders = os.listdir(os.path.join(root, speaker))
+            self.speaker2ids[speaker] = np.arange(i, i+len(utterance_folders))
+            self.paths.extend([os.path.join(root, speaker, x) for x in utterance_folders])
+            i += len(utterance_folders)
 
     def __len__(self):
         return len(self.paths)
@@ -316,15 +340,22 @@ class VoxcelebDataset(Dataset):
         # return the window starting at ind
         return sig[:, ind : ind + self.window_length]
 
-    def get_libri_item(self, item):
-        full_sig, _ = torchaudio.load(self.paths[item])
+    def get_item(self, item):
+        # sample wav from utterance wavs
+        utterance_folder = self.paths[item]
+        wavs = os.listdir(utterance_folder)
+        wav_id = np.random.choice(len(wavs), 1)
+        wav_path = os.path.join(utterance_folder, wavs[int(wav_id)])
+
+        # now read and preprocess wav
+        full_sig, _ = torchaudio.load(wav_path)
         full_sig = full_sig.reshape(1, -1)
         sig = self.sample_window(full_sig)
         return sig
 
     def __getitem__(self, item) -> torch.tensor:
         # getting sample of length 20480 from the audio
-        sig = self.get_libri_item(item)
+        sig = self.get_item(item)
         if self.aug is None:
             return sig, sig, sig
 

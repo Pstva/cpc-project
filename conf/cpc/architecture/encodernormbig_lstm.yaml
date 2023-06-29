@@ -1,0 +1,4 @@
+encoder: LayerNormEncoderBig
+rnn: LSTM
+decoder: Linear
+encoder_extra_conv_n: 0

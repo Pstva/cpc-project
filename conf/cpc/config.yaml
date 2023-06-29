@@ -10,3 +10,4 @@ defaults:
 K: 12
 model_name: cpc-base
 optimizer: AdamW
+val_check_interval: 0.33

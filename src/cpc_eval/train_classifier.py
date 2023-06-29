@@ -24,7 +24,7 @@ available_tasks = {"speaker", "phone"}
 
 
 @hydra.main(
-    version_base=None, config_path="../../conf/new_class", config_name="config"
+    version_base=None, config_path="../../conf/eval", config_name="config"
 )
 def train_model(args: DictConfig):
     # fixing seed
@@ -243,7 +243,7 @@ def train_model(args: DictConfig):
                 encoder=args.cpc.encoder,
                 rnn=args.cpc.rnn,
                 decoder=args.cpc.decoder,
-                normalize_cpc=bool(args.train_params.normalize_cpc),
+                normalize_cpc=bool(args.train_params.normalize_cpc)
         )
 
 

@@ -1,0 +1,2 @@
+model_name: encodernorm_gru_960h
+model_ckpt: models/cpc/encoder_norm_gru_960h_ar-0.7-past|fut/cpc_epoch=11_val_avg_acc=0.879.ckpt

@@ -1,0 +1,13 @@
+feature_mode: mfcc
+in_dim: 512
+out_dim: 40
+class_lr: 0.002
+cpc_ckpt_path: ''
+classifier_layers_num: 1
+emb_mode: z
+normalize_cpc: false
+encoder: ResnetEncoder
+rnn: GRU
+decoder: Linear
+class_unit_length: 20480
+include_deep_layers: false

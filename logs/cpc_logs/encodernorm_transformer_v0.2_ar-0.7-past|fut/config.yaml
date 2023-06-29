@@ -1,0 +1,49 @@
+data:
+  dataset: StackedLibriSpeech
+  train_path: /media/public/alena_p/librispeech/train-960h/LibriSpeech/train-960h
+  val_path: data/data_sampled/dev-clean
+  data_mode: random-overlap
+model:
+  model_type: cpc_base_model
+model_params:
+  max_epochs: 200
+  patience: 15
+  gpus: 1
+  seed: 42
+  bs: 8
+  emb_dim: 512
+  context_dim: 512
+  n_pos: -1
+  n_neg: 128
+sample:
+  sampler_type: same-speaker
+  sampler_include_current: 0
+architecture:
+  encoder: LayerNormEncoder
+  rnn: TransformerStable
+  decoder: TransformerPredictionNetwork
+  encoder_extra_conv_n: 0
+output:
+  log_root: logs/cpc_logs/
+  ckpt_root: models/cpc/
+aug:
+  name: ar-0.7-past|fut
+  prob: 0.7
+  add:
+    noise_dir: data/musan/
+    noise_subset: noise
+    min_snr_db: 0
+    max_snr_db: 30
+  reverb:
+    min_room_scale: 0
+    max_room_scale: 100
+  groups:
+    1: past
+    2: future_pos,future_neg
+  augs:
+    1: add,reverb
+    2: ''
+K: 12
+model_name: encodernorm_transformer_v0.2
+optimizer: AdamW
+val_check_interval: 0.2

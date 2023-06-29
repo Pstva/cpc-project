@@ -1,3 +1,0 @@
-encoder: CPCEncoder
-rnn: GRU
-decoder: Linear

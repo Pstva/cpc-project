@@ -1,0 +1,4 @@
+encoder: LayerNormEncoder
+rnn: TransformerStable
+decoder: TransformerPredictionNetwork
+encoder_extra_conv_n: 0

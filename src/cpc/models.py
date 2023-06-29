@@ -2,9 +2,15 @@ import torch
 from torch import nn
 import pytorch_lightning as pl
 from .loss import info_nce_loss, sample_positive_negative_ind
-from typing import Tuple
-from math import ceil, floor, log
+from typing import Any, Tuple
+from math import ceil, floor
 import torch.nn.functional as F
+from .wv2_modules import (PositionEmbedding,
+                          CPCEncoderLayerNorm, 
+                          CPCEncoderLayerNormBig, 
+                          TransformerContextNetwork,
+                          TransformerContextNetworkStable,
+                          TransformerPredictionNetwork)
 
 
 def make_conv1d_layer(c_in, c_out, kernel_size, stride, padding):
@@ -210,6 +216,7 @@ class CPCResnetEncoderBig(nn.Module):
         return x
 
 
+
 class CPCDecoder(nn.Module):
     """
     Decoder for predicting signal embeddings from the future on the base of the context embeddings from RNN
@@ -250,29 +257,6 @@ class CPCDecoder(nn.Module):
         return torch.stack(z_predictions, dim=2)
 
 #### transformer
-
-class PositionEmbedding(nn.Module):
-    def __init__(self, seq_len, dmodel, dropout=0.1):
-        """
-        :param seq_len: sequence length
-        :param dmodel: dimensionality of the model 
-        :param dropout: probability of dropout
-        
-        """
-        super().__init__()
-        pos = torch.arange(0., seq_len).unsqueeze(1).repeat(1, dmodel)
-        dim = torch.arange(0., dmodel).unsqueeze(0).repeat(seq_len, 1)
-        div = torch.exp(- log(10000) * (2*(dim//2)/dmodel))
-        pos *= div
-        pos[:, 0::2] = torch.sin(pos[:, 0::2])
-        pos[:, 1::2] = torch.cos(pos[:, 1::2])
-        self.register_buffer('pe', pos.unsqueeze(0))
-        self.dropout = nn.Dropout(p=dropout)
-
-    def forward(self, x):
-        x += self.pe[:, :x.size(1), :]
-        return self.dropout(x)
-
 
 class TransformerPredictor(nn.Module):
     def __init__(self, 
@@ -316,6 +300,7 @@ class TransformerPredictor(nn.Module):
         return torch.stack(z_predictions, dim=2)
 
 
+
 ### CPC
 
 class CPC(nn.Module):
@@ -347,29 +332,33 @@ class CPC(nn.Module):
             "ResnetEncoder": CPCResnetEncoder,
             "BigResnetEncoder": CPCResnetEncoderBig,
             "BasicEncoder": CPCEncoder,
+            "LayerNormEncoder": CPCEncoderLayerNorm,
+            "LayerNormEncoderBig": CPCEncoderLayerNormBig
+            
         }
-        decoders = {"Linear": CPCDecoder, "Transformer": TransformerPredictor}
+        decoders = {"Linear": CPCDecoder, 
+                    "Transformer": TransformerPredictor,
+                    "TransformerPredictionNetwork": TransformerPredictionNetwork}
+
+        context_networks = {"GRU": nn.GRU, 
+                            "LSTM": nn.LSTM, 
+                            "Transformer": TransformerContextNetwork,
+                            "TransformerStable": TransformerContextNetworkStable}
 
         if encoder not in encoders:
             raise ValueError(f"Unknown Encoder, can be one of {encoders.keys()}")
+        
+        if rnn not in context_networks:
+            raise ValueError(f"Unknown RNN, can be one of [GRU]")
 
         self.encoder = encoders[encoder](emb_dim, encoder_extra_conv_n)
+        self.rnn = context_networks[rnn](input_size=emb_dim, hidden_size=context_dim, batch_first=True)
 
-        if rnn == "GRU":
-            self.rnn = nn.GRU(
-                input_size=emb_dim, hidden_size=context_dim, batch_first=True
-            )
-        elif rnn == "LSTM":
-            self.rnn = nn.LSTM(
-                input_size=emb_dim, hidden_size=context_dim, batch_first=True
-            )
-        else:
-            raise ValueError(f"Unknown RNN, can be one of [GRU]")
         self.decoder = decoders[decoder](k=K, in_dim=context_dim, out_dim=emb_dim)
 
         self.K = K
 
-    def forward(self, x: torch.tensor) -> Tuple[torch.tensor, torch.tensor]:
+    def forward(self, x: torch.tensor) -> tuple[torch.tensor, torch.tensor]:
         """
         :param x: torch.tensor of shape [B, C, N]
         where
@@ -488,6 +477,7 @@ class CPC_base_model(pl.LightningModule):
         positive_c_emb = c_emb_past[
             torch.arange(0, B).view(-1, 1), pos_win_idx, :
         ]  # [B, positive_num, emb_dim]
+
         # predicting query (K predictions of z_pred for positive samples)
         positive_preds = self.model.predict(
             positive_c_emb

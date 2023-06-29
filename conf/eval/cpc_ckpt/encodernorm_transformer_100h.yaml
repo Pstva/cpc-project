@@ -1,0 +1,2 @@
+model_name: encodernorm_transforme_100h
+model_ckpt: models/cpc/encoder_norm_transformer_libri100h_ar-0.7-past|fut/cpc_epoch=4_val_avg_acc=0.308.ckpt

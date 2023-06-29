@@ -1,2 +1,0 @@
-model_name: mixed_k12
-model_ckpt: models/cpc/mixed_k12_pos-1/cpc_base_epoch=18_val_avg_acc=0.918.ckpt

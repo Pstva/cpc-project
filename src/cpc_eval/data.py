@@ -242,6 +242,12 @@ class VoxcelebDataset(VoxCeleb1Identification):
         self.sample_rate = sample_rate
         self.max_size = max_size * sample_rate
 
+        self.speaker2id = {}
+        for i in range(len(self)):
+            _, _, speaker, _ = super().__getitem__(i)
+            if speaker not in self.speaker2id:
+                self.speaker2id[speaker] = len(self.speaker2id)
+
     def __getitem__(self, item: int) -> tuple[torch.tensor, int]:
         sig, sr, speaker, _ = super().__getitem__(item)
         
@@ -249,8 +255,10 @@ class VoxcelebDataset(VoxCeleb1Identification):
         sig = make_one_channel(sig)
         sig, mask = make_one_size(sig, self.max_size)
 
-        return sig, mask, torch.tensor(speaker - 1, dtype=torch.long)
+        speaker = self.speaker2id[speaker]
 
+        # return sig, mask, torch.tensor(speaker - 1, dtype=torch.long)
+        return sig, mask, torch.tensor(speaker, dtype=torch.long)
 
 
 class SHALDataset(Dataset):

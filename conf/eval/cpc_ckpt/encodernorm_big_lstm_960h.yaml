@@ -1,0 +1,2 @@
+model_name: encodernorm_big_lstm_960h
+model_ckpt: models/cpc/encoder_norm_big_lstm_libri960h_ar-0.7-past|fut/cpc_epoch=4_val_avg_acc=0.966.ckpt

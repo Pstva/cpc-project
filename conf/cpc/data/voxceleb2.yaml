@@ -1,0 +1,3 @@
+dataset: voxceleb2
+train_path: /media/public/alena_p/voxceleb2/dev/voxceleb2
+data_mode: random-overlap

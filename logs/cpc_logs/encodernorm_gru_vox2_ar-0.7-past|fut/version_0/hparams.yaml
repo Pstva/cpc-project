@@ -1,0 +1,11 @@
+emb_dim: 512
+context_dim: 256
+K: 12
+positive_examples_per_batch: -1
+negative_examples_per_positive: 128
+neg_samples_mode: exclude-current
+encoder: LayerNormEncoder
+rnn: GRU
+decoder: Linear
+optimizer: AdamW
+encoder_extra_conv_n: 0

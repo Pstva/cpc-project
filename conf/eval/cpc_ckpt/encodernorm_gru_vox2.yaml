@@ -1,0 +1,2 @@
+model_name: encodernorm_gru_vox2
+model_ckpt: models/cpc/encodernorm_gru_vox2_ar-0.7-past|fut/cpc_epoch=21_val_avg_acc=0.914.ckpt

@@ -1,0 +1,38 @@
+data:
+  root_path: data/test-clean/
+  train_split_path: data/for_classification/test_clean_split/train_split.txt
+  test_split_path: data/for_classification/test_clean_split/test_split.txt
+  out_dim: 40
+  name: librispeech-test
+  max_size_seq: 10
+  url: test-clean
+  sample_rate: 16000
+cpc:
+  encoder: ResnetEncoder
+  rnn: GRU
+  decoder: Linear
+features:
+  features_mode: cpc-pretrained
+task:
+  task: speaker
+classifier:
+  layers: 1
+emb_mode:
+  mode: c
+output:
+  extra_path: cpc
+cpc_ckpt:
+  model_name: same_k12_ar_lstm_transformer_new
+  model_ckpt: models/cpc/same_k12_lstm_transformer_ar-0.7-past|fut/cpc_epoch=17_val_avg_acc=0.938.ckpt
+log_root: logs/cpc_eval/
+ckpt_root: models/cpc_eval/
+train_params:
+  max_epochs: 200
+  patience: 10
+  gpus: 1
+  seed: 42
+  bs: 64
+  normalize_cpc: 0
+  class_model_lr: 0.002
+  in_dim: 256
+  class_unit_length: 20480
